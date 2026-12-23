@@ -1,0 +1,76 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { message } from 'ant-design-vue'
+import { useUserStore } from '../stores/user'
+import BasicLayout from '../layouts/BasicLayout.vue'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/login',
+      component: () => import('../views/user/LoginView.vue'),
+      meta: { public: true, title: '登录' },
+    },
+    {
+      path: '/register',
+      component: () => import('../views/user/LoginView.vue'),
+      meta: { public: true, title: '注册' },
+    },
+    {
+      path: '/',
+      component: BasicLayout,
+      children: [
+        {
+          path: '',
+          component: () => import('../views/HomeView.vue'),
+          meta: { title: '首页' },
+        },
+        {
+          path: 'user',
+          component: () => import('../views/user/UserManageView.vue'),
+          meta: { title: '用户管理', admin: true },
+        },
+        {
+          path: 'user/add',
+          component: () => import('../views/user/AddUser.vue'),
+          meta: { title: '添加用户', admin: true },
+        },
+        {
+          path: 'profile',
+          component: () => import('../views/user/ProfileView.vue'),
+          meta: { title: '个人中心' },
+        },
+        {
+          path: 'admin/user',
+          redirect: '/user',
+        },
+      ],
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
+    },
+  ],
+})
+
+router.beforeEach(async (to) => {
+  const store = useUserStore()
+  await store.fetchCurrent()
+  if (!store.isLogin && !to.meta.public) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (store.isLogin && to.meta.public) {
+    return { path: '/' }
+  }
+  if (to.meta.admin && !store.isAdmin) {
+    message.warning('没有管理员权限')
+    return { path: '/' }
+  }
+  return true
+})
+
+router.afterEach(() => {
+  document.title = 'Positive'
+})
+
+export default router

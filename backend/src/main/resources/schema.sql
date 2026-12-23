@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS "user" (
+    id BIGSERIAL PRIMARY KEY,
+    "userName" VARCHAR(256),
+    "userAccount" VARCHAR(256) NOT NULL,
+    "userAvatar" VARCHAR(1024),
+    gender SMALLINT,
+    "userRole" VARCHAR(256) NOT NULL DEFAULT '0',
+    "userPassword" VARCHAR(512) NOT NULL,
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0,
+    CONSTRAINT uni_user_account UNIQUE ("userAccount")
+);

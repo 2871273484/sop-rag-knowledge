@@ -1,0 +1,80 @@
+<script setup>
+import { reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { message } from 'ant-design-vue'
+import { addUser } from '../../api/user'
+
+const router = useRouter()
+const formRef = ref()
+const loading = ref(false)
+
+const userForm = reactive({
+  userAccount: '',
+  userName: '',
+  userRole: 'user',
+})
+
+const rules = {
+  userAccount: [
+    { required: true, message: '请输入账号' },
+    { min: 4, message: '账号长度至少4位' },
+  ],
+  userRole: [{ required: true, message: '请选择角色' }],
+}
+
+async function handleSubmit() {
+  loading.value = true
+  try {
+    await addUser({
+      ...userForm,
+      userPassword: '12345678',
+    })
+    message.success('添加成功')
+    router.push('/user')
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <a-page-header title="添加用户" sub-title="创建新用户账号" @back="router.back()" />
+    <a-card class="form-card">
+      <a-form
+        ref="formRef"
+        :model="userForm"
+        :rules="rules"
+        :label-col="{ span: 4 }"
+        :wrapper-col="{ span: 16 }"
+        @finish="handleSubmit"
+      >
+        <a-form-item label="用户账号" name="userAccount">
+          <a-input v-model:value="userForm.userAccount" placeholder="请输入账号（至少4位）" />
+        </a-form-item>
+        <a-form-item label="用户昵称" name="userName">
+          <a-input v-model:value="userForm.userName" placeholder="请输入昵称" />
+        </a-form-item>
+        <a-form-item label="用户角色" name="userRole">
+          <a-select v-model:value="userForm.userRole" placeholder="请选择角色">
+            <a-select-option value="user">普通用户</a-select-option>
+            <a-select-option value="admin">管理员</a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item :wrapper-col="{ offset: 4, span: 16 }">
+          <a-alert message="默认密码为 12345678" type="info" show-icon style="margin-bottom: 16px" />
+          <a-space>
+            <a-button type="primary" html-type="submit" :loading="loading">提交</a-button>
+            <a-button @click="router.back()">取消</a-button>
+          </a-space>
+        </a-form-item>
+      </a-form>
+    </a-card>
+  </div>
+</template>
+
+<style scoped>
+.form-card {
+  max-width: 800px;
+}
+</style>

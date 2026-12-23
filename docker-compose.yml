@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: leikooo/postgres-pgvector-zhparser:pg16
+    pull_policy: never
+    container_name: sop-rag-postgres
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: sop_rag
+      POSTGRES_USER: sop
+      POSTGRES_PASSWORD: sop
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    volumes:
+      - sop_rag_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sop -d sop_rag"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis/redis-stack-server:7.4.0-v0
+    pull_policy: never
+    container_name: sop-rag-redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - sop_rag_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  sop_rag_pg:
+  sop_rag_redis:

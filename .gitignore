@@ -1,0 +1,29 @@
+# Maven
+backend/target/
+target/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# IDE
+.idea/
+**/.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+
+# Local Spring profiles
+**/application-dev.yml
+**/application-prod.yml
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+data/

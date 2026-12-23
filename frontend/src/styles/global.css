@@ -1,0 +1,126 @@
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f5f5f5;
+  color: rgba(0, 0, 0, 0.88);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.shell {
+  min-height: 100vh;
+}
+
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.page-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.note {
+  margin: 4px 0 0;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.page-head-extra {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.paper-panel {
+  margin-bottom: 16px;
+  padding: 16px 16px 0;
+  background: #fff;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+}
+
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #f5f5f5;
+}
+
+.auth-card {
+  width: 400px;
+  max-width: 100%;
+  padding: 32px 32px 20px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.auth-card h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.auth-desc {
+  margin: 0 0 24px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.auth-card .switch {
+  margin-top: 16px;
+}
+
+.home-grid,
+.profile-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.home-grid {
+  grid-template-columns: minmax(0, 1.6fr) minmax(240px, 0.7fr);
+}
+
+.profile-grid {
+  grid-template-columns: minmax(200px, 280px) minmax(280px, 1fr);
+}
+
+.empty-line {
+  margin: 12px 0 0;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.avatar-preview {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.detail-photo {
+  max-width: 100%;
+  margin-top: 12px;
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .home-grid,
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+}
