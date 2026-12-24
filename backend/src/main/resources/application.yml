@@ -4,6 +4,9 @@ server:
     context-path: /api
     session:
       timeout: 86400
+    multipart:
+      max-file-size: 30MB
+      max-request-size: 30MB
 
 spring:
   application:
@@ -69,6 +72,15 @@ knife4j:
   enable: true
   setting:
     language: zh-CN
+
+sop:
+  parse:
+    max-file-size-mb: 30
+    pdf-page-batch-size: 8
+    pdf-header-margin: 68
+    pdf-footer-margin: 56
+    scanned-char-threshold: 20
+    ocr-url: ""
 
 management:
   endpoints:
