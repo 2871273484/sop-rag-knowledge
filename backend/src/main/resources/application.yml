@@ -81,6 +81,15 @@ sop:
     pdf-footer-margin: 56
     scanned-char-threshold: 20
     ocr-url: ""
+  embed:
+    url: http://127.0.0.1:8081
+    model: bge-m3
+    dimensions: 1024
+    batch-size: 8
+    timeout-seconds: 120
+    parent-max-tokens: 800
+    child-max-tokens: 400
+    child-overlap-tokens: 50
 
 management:
   endpoints:

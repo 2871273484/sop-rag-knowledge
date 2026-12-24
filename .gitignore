@@ -27,3 +27,6 @@ frontend/.vite/
 *.log
 .DS_Store
 data/
+.venv-bge/
+.cache/
+

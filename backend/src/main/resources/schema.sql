@@ -11,3 +11,67 @@ CREATE TABLE IF NOT EXISTS "user" (
     "isDelete" SMALLINT NOT NULL DEFAULT 0,
     CONSTRAINT uni_user_account UNIQUE ("userAccount")
 );
+
+CREATE TABLE IF NOT EXISTS document (
+    id BIGSERIAL PRIMARY KEY,
+    "fileName" VARCHAR(512) NOT NULL,
+    "fileType" VARCHAR(32) NOT NULL,
+    "fileSize" BIGINT,
+    "documentCode" VARCHAR(128),
+    title VARCHAR(512),
+    version VARCHAR(64),
+    "pageCount" INTEGER,
+    scanned SMALLINT NOT NULL DEFAULT 0,
+    "ocrUsed" SMALLINT NOT NULL DEFAULT 0,
+    "skippedImageCount" INTEGER NOT NULL DEFAULT 0,
+    "blockCount" INTEGER NOT NULL DEFAULT 0,
+    metadata TEXT,
+    warnings TEXT,
+    "plainText" TEXT,
+    "userId" BIGINT,
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS document_block (
+    id BIGSERIAL PRIMARY KEY,
+    "documentId" BIGINT NOT NULL,
+    "sortNo" INTEGER NOT NULL,
+    type VARCHAR(32) NOT NULL,
+    level INTEGER,
+    "pageNo" INTEGER,
+    "sectionNo" VARCHAR(64),
+    text TEXT,
+    cells TEXT,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_block_document_id ON document_block ("documentId");
+CREATE INDEX IF NOT EXISTS idx_document_code ON document ("documentCode");
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+ALTER TABLE document ADD COLUMN IF NOT EXISTS "vectorStatus" VARCHAR(32) NOT NULL DEFAULT 'pending';
+ALTER TABLE document ADD COLUMN IF NOT EXISTS "chunkCount" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE document ADD COLUMN IF NOT EXISTS "vectorizedAt" TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS document_chunk (
+    id BIGSERIAL PRIMARY KEY,
+    "documentId" BIGINT NOT NULL,
+    "parentId" BIGINT,
+    "isParent" SMALLINT NOT NULL DEFAULT 0,
+    "chunkIndex" INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    "sectionNo" VARCHAR(64),
+    "pageNo" INTEGER,
+    metadata TEXT,
+    embedding vector(1024),
+    "sparseEmbedding" JSONB,
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunk_document_id ON document_chunk ("documentId");
+CREATE INDEX IF NOT EXISTS idx_document_chunk_parent_id ON document_chunk ("parentId");
+CREATE INDEX IF NOT EXISTS idx_document_chunk_embedding ON document_chunk USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;

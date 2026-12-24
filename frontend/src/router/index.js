@@ -41,6 +41,21 @@ const router = createRouter({
           meta: { title: '个人中心' },
         },
         {
+          path: 'document',
+          component: () => import('../views/document/DocumentListView.vue'),
+          meta: { title: '文档列表', admin: true },
+        },
+        {
+          path: 'document/parse',
+          component: () => import('../views/document/DocumentParseView.vue'),
+          meta: { title: '文档解析', admin: true },
+        },
+        {
+          path: 'document/:id',
+          component: () => import('../views/document/DocumentDetailView.vue'),
+          meta: { title: '文档详情', admin: true },
+        },
+        {
           path: 'admin/user',
           redirect: '/user',
         },

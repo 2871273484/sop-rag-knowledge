@@ -11,6 +11,8 @@ const userStore = useUserStore()
 
 const selectedKeys = computed(() => {
   if (route.path.startsWith('/user')) return ['/user']
+  if (route.path.startsWith('/document/parse')) return ['/document/parse']
+  if (route.path.startsWith('/document')) return ['/document']
   if (route.path === '/') return ['/']
   return []
 })
@@ -44,6 +46,8 @@ async function onLogout() {
         <span class="logo" @click="router.push('/')">Positive</span>
         <a-menu mode="horizontal" :selected-keys="selectedKeys" @click="onMenu">
           <a-menu-item key="/">首页</a-menu-item>
+          <a-menu-item v-if="userStore.isAdmin" key="/document">文档</a-menu-item>
+          <a-menu-item v-if="userStore.isAdmin" key="/document/parse">文档解析</a-menu-item>
           <a-menu-item v-if="userStore.isAdmin" key="/user">用户管理</a-menu-item>
         </a-menu>
       </div>
@@ -131,5 +135,19 @@ async function onLogout() {
   padding: 0;
   background: #0b1020;
   border-radius: 0;
+}
+
+@media (max-width: 720px) {
+  .top-nav {
+    padding: 0 12px;
+  }
+
+  .nav-left {
+    gap: 8px;
+  }
+
+  .nav-right .user-info span {
+    display: none;
+  }
 }
 </style>
