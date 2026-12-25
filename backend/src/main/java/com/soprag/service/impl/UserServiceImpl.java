@@ -4,8 +4,11 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soprag.common.ErrorCode;
+import com.soprag.config.PasswordHasher;
 import com.soprag.exception.BusinessException;
 import com.soprag.mapper.UserMapper;
+import com.soprag.model.dto.user.UserAddRequest;
+import com.soprag.model.dto.user.UserUpdateRequest;
 import com.soprag.model.entity.User;
 import com.soprag.model.vo.UserVO;
 import com.soprag.service.UserService;
@@ -16,7 +19,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.util.DigestUtils;
 
 import java.io.Serializable;
 import java.time.Duration;
@@ -41,7 +43,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Resource
     private ObjectMapper objectMapper;
 
-    private static final String SALT = "xr";
+    @Resource
+    private PasswordHasher passwordHasher;
 
     @Override
     public long userRegister(String userAccount, String userPassword, String checkPassword) {
@@ -64,10 +67,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             if (count > 0) {
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号重复");
             }
-            String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
             User user = new User();
             user.setUserAccount(userAccount);
-            user.setUserPassword(encryptPassword);
+            user.setUserPassword(passwordHasher.encode(userPassword));
             user.setUserRole("0");
             boolean saveResult = this.save(user);
             if (!saveResult) {
@@ -88,18 +90,68 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (userPassword.length() < 8) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "密码错误");
         }
-        String encryptPassword = DigestUtils.md5DigestAsHex((SALT + userPassword).getBytes());
         QueryWrapper<User> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("\"userAccount\"", userAccount);
-        queryWrapper.eq("\"userPassword\"", encryptPassword);
         User user = userMapper.selectOne(queryWrapper);
-        if (user == null) {
+        if (user == null || !passwordHasher.matches(userPassword, user.getUserPassword())) {
             log.info("user login failed, userAccount cannot match userPassword");
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在或密码错误");
         }
-        request.getSession().setAttribute(USER_LOGIN_STATE, user);
+        if (passwordHasher.needsUpgrade(user.getUserPassword())) {
+            user.setUserPassword(passwordHasher.encode(userPassword));
+            this.updateById(user);
+        }
         cacheUser(user);
+        user.setUserPassword(null);
+        request.getSession().setAttribute(USER_LOGIN_STATE, user);
         return user;
+    }
+
+    @Override
+    public long addUser(UserAddRequest request) {
+        if (request == null || StringUtils.isAnyBlank(request.getUserAccount(), request.getUserPassword())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数为空");
+        }
+        if (request.getUserAccount().length() < 4) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户账号过短");
+        }
+        if (request.getUserPassword().length() < 8) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户密码过短");
+        }
+        QueryWrapper<User> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq("\"userAccount\"", request.getUserAccount());
+        if (userMapper.selectCount(queryWrapper) > 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号重复");
+        }
+        User user = new User();
+        BeanUtils.copyProperties(request, user);
+        user.setUserPassword(passwordHasher.encode(request.getUserPassword()));
+        if (StringUtils.isBlank(user.getUserRole())) {
+            user.setUserRole("0");
+        }
+        boolean saveResult = this.save(user);
+        if (!saveResult) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "添加失败，数据库错误");
+        }
+        return user.getId();
+    }
+
+    @Override
+    public boolean updateUser(UserUpdateRequest request) {
+        if (request == null || request.getId() == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR);
+        }
+        User user = new User();
+        BeanUtils.copyProperties(request, user);
+        if (StringUtils.isNotBlank(request.getUserPassword())) {
+            if (request.getUserPassword().length() < 8) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户密码过短");
+            }
+            user.setUserPassword(passwordHasher.encode(request.getUserPassword()));
+        } else {
+            user.setUserPassword(null);
+        }
+        return this.updateById(user);
     }
 
     @Override

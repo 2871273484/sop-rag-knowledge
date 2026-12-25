@@ -14,7 +14,6 @@
     "@iconify/vue": "^5.0.6",
     "ant-design-vue": "^4.2.6",
     "axios": "^1.22.0",
-    "crypto-js": "^4.1.1",
     "dayjs": "^1.11.23",
     "pinia": "^4.1.0",
     "vue": "^3.5.46",

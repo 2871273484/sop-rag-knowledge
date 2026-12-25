@@ -90,13 +90,7 @@ public class UserController {
         if (userAddRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
-        User user = new User();
-        BeanUtils.copyProperties(userAddRequest, user);
-        boolean result = userService.save(user);
-        if (!result) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR);
-        }
-        return ResultUtils.success(user.getId());
+        return ResultUtils.success(userService.addUser(userAddRequest));
     }
 
     @PostMapping("/delete")
@@ -121,9 +115,7 @@ public class UserController {
             }
             userUpdateRequest.setUserRole(null);
         }
-        User user = new User();
-        BeanUtils.copyProperties(userUpdateRequest, user);
-        boolean result = userService.updateById(user);
+        boolean result = userService.updateUser(userUpdateRequest);
         return ResultUtils.success(result);
     }
 

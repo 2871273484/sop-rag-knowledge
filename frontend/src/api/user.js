@@ -1,12 +1,9 @@
 import request from '../utils/request'
 import { cleanParams, toStoredRole } from '../utils/format'
-import { encryptPassword } from '../utils/password'
 
-function withEncryptedPassword(data) {
+function withStoredPassword(data) {
   const payload = { ...data }
-  if (payload.userPassword) {
-    payload.userPassword = encryptPassword(payload.userPassword)
-  } else {
+  if (!payload.userPassword) {
     delete payload.userPassword
   }
   if (payload.userRole != null && payload.userRole !== '') {
@@ -40,7 +37,7 @@ export function getLoginUser() {
 }
 
 export function addUser(data) {
-  return request.post('/user/add', withEncryptedPassword(data))
+  return request.post('/user/add', withStoredPassword(data))
 }
 
 export function deleteUser(id) {
@@ -48,7 +45,7 @@ export function deleteUser(id) {
 }
 
 export function updateUser(data) {
-  return request.post('/user/update', withEncryptedPassword(data))
+  return request.post('/user/update', withStoredPassword(data))
 }
 
 export function getUser(id) {
