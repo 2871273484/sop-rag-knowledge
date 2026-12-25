@@ -1,14 +1,18 @@
 <script setup>
 import { ref } from 'vue'
 import { message } from 'ant-design-vue'
+import { Icon } from '@iconify/vue'
+import search from '@iconify-icons/ph/magnifying-glass'
+import { examples } from '../../stores/chatEntry'
 import { retrieveSop } from '../../api/retrieve'
 import PageHead from '../../components/PageHead.vue'
 
-const query = ref('焊接温度设多少')
+const query = ref('')
 const loading = ref(false)
 const result = ref(null)
 
 async function handleSearch() {
+  if (loading.value) return
   const text = query.value.trim()
   if (!text) {
     message.warning('请输入检索问题')
@@ -31,21 +35,29 @@ function score(value) {
 <template>
   <div>
     <PageHead
-      kicker="检索"
       title="混合检索"
-      note="BGE-M3 稠密 Top20（余弦 ≥ 0.5）+ 稀疏 Top20，RRF k=60，再用 bge-reranker-v2-m3 精排取 Top5，并带回父块上下文。"
+      note="搜关键词或问题，直接看原文。"
     />
 
-    <div class="search-bar">
+    <div class="search-bar surface">
       <a-input-search
         v-model:value="query"
-        placeholder="例如：焊接温度设多少、SOP-WB-003、那个胶水怎么涂"
+        placeholder="输入机台、编号或问题"
         enter-button="检索"
         size="large"
         :loading="loading"
         @search="handleSearch"
-      />
+      >
+        <template #prefix><Icon :icon="search" width="21" /></template>
+      </a-input-search>
+      <div class="samples">
+        <button v-for="text in ['SOP-WB-003', ...examples]" :key="text" :disabled="loading" @click="query = text; handleSearch()">{{ text }}</button>
+      </div>
     </div>
+    <details class="method">
+      <summary>检索结果怎么排？</summary>
+      <p>先用 BGE-M3 找候选片段。稠密检索取前 20 条，余弦相似度至少 0.5。稀疏检索也取前 20 条。RRF 合并排名（k=60）。bge-reranker-v2-m3 精排后，保留前 5 条和上下文。</p>
+    </details>
 
     <a-spin :spinning="loading">
       <template v-if="result">
@@ -56,9 +68,9 @@ function score(value) {
 
         <h3>精排 Top5</h3>
         <a-empty v-if="!result.hits.length" description="没有召回到可用片段" />
-        <div v-for="(hit, index) in result.hits" :key="hit.chunkId" class="hit-card">
+        <div v-for="(hit, index) in result.hits" :key="hit.chunkId" class="hit-card surface">
           <div class="hit-head">
-            <strong>#{{ index + 1 }} {{ hit.documentCode || '未编号' }} {{ hit.documentTitle || hit.fileName }}</strong>
+            <strong><b>#{{ index + 1 }}</b> {{ hit.documentCode || '未编号' }} {{ hit.documentTitle || hit.fileName }}</strong>
             <span>精排 {{ score(hit.rerankScore) }} · RRF {{ score(hit.rrfScore) }}</span>
           </div>
           <p class="hit-sub">
@@ -69,7 +81,7 @@ function score(value) {
           </p>
           <p class="hit-content">{{ hit.content }}</p>
           <details v-if="hit.parentContent">
-            <summary>父块上下文</summary>
+            <summary>查看上下文</summary>
             <p>{{ hit.parentContent }}</p>
           </details>
         </div>
@@ -98,34 +110,47 @@ function score(value) {
 
 <style scoped>
 .search-bar {
+  padding: clamp(14px, 2vw, 28px);
   margin-bottom: 16px;
 }
+.search-bar :deep(.ant-input-prefix) { color: var(--muted); margin-right: 10px; }
+.samples { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.samples button { border: none; background: #eef5f2; color: #38645f; font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+.samples button:not(:disabled):hover { background: #dbf0e8; color: var(--teal); }
+.method { margin-bottom: 24px; }
+summary { color: var(--teal); }
+.hit-head b { color: var(--teal); margin-right: 6px; }
+.hit-head strong { font-size: 16px; }
+.hit-head span { font-size: 13px; color: var(--teal); }
 
 .meta-line {
   margin-bottom: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--muted);
 }
 
 .hit-card {
   margin-bottom: 12px;
-  padding: 12px 14px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
+  padding: 20px 22px;
+  overflow-wrap: anywhere;
 }
 
 .hit-head {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
 .hit-sub {
-  margin: 6px 0;
-  color: rgba(0, 0, 0, 0.45);
+  margin: 8px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .hit-content {
-  margin: 0;
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.9;
   white-space: pre-wrap;
 }
 

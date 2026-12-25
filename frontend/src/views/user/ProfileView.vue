@@ -71,10 +71,10 @@ onMounted(fill)
 
 <template>
   <div>
-    <PageHead title="个人中心" note="修改资料后点击保存" />
+    <PageHead title="个人中心" note="修改个人资料和密码。" />
     <div class="profile-grid">
-      <section class="profile-intro">
-        <img v-if="form.userAvatar" class="avatar-preview" :src="form.userAvatar" alt="头像" />
+      <section class="profile-intro surface">
+        <a-avatar :size="64" :src="form.userAvatar">{{ displayName.charAt(0) }}</a-avatar>
         <h2 class="profile-name">{{ displayName }}</h2>
         <p class="note">{{ roleText(userStore.currentUser?.userRole) }}</p>
         <p class="note">注册于 {{ formatTime(userStore.currentUser?.createTime) }}</p>
@@ -109,8 +109,14 @@ onMounted(fill)
 </template>
 
 <style scoped>
+.profile-grid { max-width: 1000px; }
+.profile-intro {
+  padding: 26px;
+  background: linear-gradient(145deg,#dff3ef,#fff 85%);
+  overflow-wrap: anywhere;
+}
 .profile-name {
-  margin: 0;
+  margin: 16px 0 0;
   font-size: 20px;
   font-weight: 600;
   line-height: 1.4;

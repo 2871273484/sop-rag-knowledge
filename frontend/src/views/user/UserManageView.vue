@@ -2,6 +2,10 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
+import { Icon } from '@iconify/vue'
+import plus from '@iconify-icons/ph/plus'
+import PageHead from '../../components/PageHead.vue'
+import RecordTable from '../../components/RecordTable.vue'
 import dayjs from 'dayjs'
 import { deleteUser, listUserByPage, updateUser } from '../../api/user'
 import { isAdminRole, roleText } from '../../utils/format'
@@ -133,6 +137,9 @@ onMounted(fetchUserList)
 
 <template>
   <div class="user-manage">
+    <PageHead title="用户管理" note="管理账号、资料和角色。">
+      <a-button type="primary" @click="router.push('/user/add')"><Icon :icon="plus" />添加用户</a-button>
+    </PageHead>
     <div class="search-area">
       <a-form layout="inline" :model="searchForm" @finish="handleSearch">
         <a-form-item label="账号">
@@ -144,12 +151,11 @@ onMounted(fetchUserList)
         <a-form-item>
           <a-button type="primary" html-type="submit">搜索</a-button>
           <a-button style="margin-left: 8px" @click="handleReset">重置</a-button>
-          <a-button type="primary" style="margin-left: 8px" @click="router.push('/user/add')">添加用户</a-button>
         </a-form-item>
       </a-form>
     </div>
 
-    <a-table
+    <RecordTable
       :columns="columns"
       :data-source="userList"
       :loading="loading"
@@ -188,7 +194,7 @@ onMounted(fetchUserList)
           </a-button>
         </template>
       </template>
-    </a-table>
+    </RecordTable>
 
     <a-modal v-model:open="showEdit" title="编辑用户" ok-text="保存" cancel-text="取消" @ok="handleUpdateUser">
       <a-form layout="vertical">

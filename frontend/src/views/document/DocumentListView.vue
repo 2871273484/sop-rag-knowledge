@@ -2,8 +2,11 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
+import { Icon } from '@iconify/vue'
+import upload from '@iconify-icons/ph/cloud-arrow-up'
 import { deleteDocument, listDocumentByPage, vectorizeDocument } from '../../api/document'
 import PageHead from '../../components/PageHead.vue'
+import RecordTable from '../../components/RecordTable.vue'
 import { formatTime } from '../../utils/format'
 
 const router = useRouter()
@@ -41,15 +44,12 @@ const pagination = reactive({
 })
 
 const columns = [
-  { title: '编号', dataIndex: 'documentCode', key: 'documentCode', width: 140 },
-  { title: '文件名称', dataIndex: 'title', key: 'title' },
-  { title: '版本', dataIndex: 'version', key: 'version', width: 100 },
-  { title: '类型', dataIndex: 'fileType', key: 'fileType', width: 90 },
-  { title: '结构块', dataIndex: 'blockCount', key: 'blockCount', width: 90 },
-  { title: '向量', dataIndex: 'vectorStatus', key: 'vectorStatus', width: 120 },
-  { title: '切块', dataIndex: 'chunkCount', key: 'chunkCount', width: 80 },
-  { title: '解析时间', dataIndex: 'createTime', key: 'createTime', width: 170 },
-  { title: '操作', key: 'action', width: 180 },
+  { title: '文档名称与版本', dataIndex: 'title', key: 'title' },
+  { title: '类型', dataIndex: 'fileType', key: 'fileType', width: 92 },
+  { title: '结构块 / 切块', key: 'chunkCount', width: 130 },
+  { title: '向量状态', dataIndex: 'vectorStatus', key: 'vectorStatus', width: 114 },
+  { title: '解析时间', dataIndex: 'createTime', key: 'createTime', width: 160 },
+  { title: '操作', key: 'action', width: 142 },
 ]
 
 async function fetchDocumentList() {
@@ -132,11 +132,10 @@ onMounted(fetchDocumentList)
 <template>
   <div>
     <PageHead
-      kicker="知识库"
       title="文档列表"
-      note="上传完成后会直接写入 BGE-M3 稠密和稀疏两路向量。"
+      note="查版本、看原文和入库状态。"
     >
-      <a-button type="primary" @click="router.push('/document/parse')">去上传</a-button>
+      <a-button type="primary" @click="router.push('/document/parse')"><Icon :icon="upload" />上传文档</a-button>
     </PageHead>
 
     <div class="search-area">
@@ -166,24 +165,19 @@ onMounted(fetchDocumentList)
       </a-form>
     </div>
 
-    <a-table
+    <RecordTable
       row-key="id"
       :columns="columns"
       :data-source="documentList"
       :loading="loading"
       :pagination="pagination"
-      :scroll="{ x: 1100 }"
+      :scroll="{ x: 855 }"
       @change="handleTableChange"
     >
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'documentCode'">
-          {{ record.documentCode || '—' }}
-        </template>
-        <template v-else-if="column.key === 'title'">
-          {{ record.title || record.fileName || '—' }}
-        </template>
-        <template v-else-if="column.key === 'version'">
-          {{ record.version || '—' }}
+        <template v-if="column.key === 'title'">
+          <router-link :to="`/document/${record.id}`">{{ record.title || record.fileName || '—' }}</router-link>
+          <small>{{ record.documentCode || '—' }} · {{ record.version || '—' }}</small>
         </template>
         <template v-else-if="column.key === 'fileType'">
           <a-tag>{{ (record.fileType || '').toUpperCase() || '—' }}</a-tag>
@@ -194,7 +188,7 @@ onMounted(fetchDocumentList)
           </a-tag>
         </template>
         <template v-else-if="column.key === 'chunkCount'">
-          {{ record.chunkCount || 0 }}
+          {{ record.blockCount ?? '—' }} / {{ record.chunkCount || 0 }}
         </template>
         <template v-else-if="column.key === 'createTime'">
           {{ formatTime(record.createTime) }}
@@ -223,12 +217,11 @@ onMounted(fetchDocumentList)
           </a-button>
         </template>
       </template>
-    </a-table>
+    </RecordTable>
   </div>
 </template>
 
 <style scoped>
-.search-area {
-  margin-bottom: 16px;
-}
+small { display: block; margin-top: 5px; color: var(--muted); }
+a { font-size: 15px; font-weight: 600; }
 </style>

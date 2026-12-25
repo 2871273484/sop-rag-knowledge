@@ -1,8 +1,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { message, Modal } from 'ant-design-vue'
+import { Icon } from '@iconify/vue'
+import plus from '@iconify-icons/ph/plus'
 import { addFaq, deleteFaq, listFaqByPage, updateFaq } from '../../api/faq'
 import PageHead from '../../components/PageHead.vue'
+import RecordTable from '../../components/RecordTable.vue'
 import { formatTime } from '../../utils/format'
 
 const loading = ref(false)
@@ -32,12 +35,11 @@ const pagination = reactive({
 })
 
 const columns = [
-  { title: '编号', dataIndex: 'code', key: 'code', width: 150 },
-  { title: '问题', dataIndex: 'question', key: 'question', width: 220 },
+  { title: '问题与编号', dataIndex: 'question', key: 'question', width: 196 },
   { title: '答案', dataIndex: 'answer', key: 'answer' },
-  { title: '向量', dataIndex: 'embedded', key: 'embedded', width: 90 },
-  { title: '更新时间', dataIndex: 'updateTime', key: 'updateTime', width: 170 },
-  { title: '操作', key: 'action', width: 140 },
+  { title: '向量', dataIndex: 'embedded', key: 'embedded', width: 100 },
+  { title: '更新时间', dataIndex: 'updateTime', key: 'updateTime', width: 158 },
+  { title: '操作', key: 'action', width: 125 },
 ]
 
 async function fetchFaqList() {
@@ -147,11 +149,10 @@ onMounted(fetchFaqList)
 <template>
   <div>
     <PageHead
-      kicker="FAQ"
       title="FAQ 管理"
-      note="这里维护前置问答。问题和答案都可以自己录入，保存后会重新计算向量。"
+      note="命中常见问题时，直接返回标准答案。"
     >
-      <a-button type="primary" @click="openCreate">录入问答</a-button>
+      <a-button type="primary" @click="openCreate"><Icon :icon="plus" />录入问答</a-button>
     </PageHead>
 
     <div class="search-area">
@@ -166,18 +167,22 @@ onMounted(fetchFaqList)
       </a-form>
     </div>
 
-    <a-table
+    <RecordTable
       :columns="columns"
       :data-source="faqList"
       :loading="loading"
       :pagination="pagination"
-      :scroll="{ x: 1100 }"
+      :scroll="{ x: 840 }"
       row-key="id"
       @change="handleTableChange"
     >
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'answer'">
-          <span class="answer-cell">{{ record.answer }}</span>
+        <template v-if="column.key === 'question'">
+          <strong>{{ record.question }}</strong>
+          <small>{{ record.code }}</small>
+        </template>
+        <template v-else-if="column.key === 'answer'">
+          <span class="answer-cell" :title="record.answer">{{ record.answer }}</span>
         </template>
         <template v-else-if="column.key === 'embedded'">
           <a-tag :color="record.embedded ? 'green' : 'default'">
@@ -194,7 +199,7 @@ onMounted(fetchFaqList)
           </a-button>
         </template>
       </template>
-    </a-table>
+    </RecordTable>
 
     <a-modal
       v-model:open="editorOpen"
@@ -224,9 +229,7 @@ onMounted(fetchFaqList)
 </template>
 
 <style scoped>
-.search-area {
-  margin-bottom: 16px;
-}
+small { display: block; margin-top: 5px; color: var(--muted); }
 
 .answer-cell {
   display: -webkit-box;

@@ -1,7 +1,8 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { InboxOutlined } from '@ant-design/icons-vue'
+import { Icon } from '@iconify/vue'
+import sync from '@iconify-icons/ph/arrows-clockwise'
 import {
   listDocumentInbox,
   listDocumentUpdateLogs,
@@ -9,6 +10,7 @@ import {
   uploadAndUpdateDocument,
 } from '../../api/documentUpdate'
 import PageHead from '../../components/PageHead.vue'
+import RecordTable from '../../components/RecordTable.vue'
 import { formatTime } from '../../utils/format'
 
 const uploading = ref(false)
@@ -95,9 +97,8 @@ onMounted(refresh)
 <template>
   <div>
     <PageHead
-      kicker="知识库"
       title="文档更新"
-      note="把改好的 SOP 丢进指定目录，或在这里上传。系统按编号替换旧向量，夜里 2 点也会自动扫一遍。"
+      note="可直接上传或放入更新目录。每天凌晨 2 点自动扫描。"
     >
       <a-button :loading="scanning" @click="handleScan">立即扫描目录</a-button>
     </PageHead>
@@ -105,16 +106,17 @@ onMounted(refresh)
     <a-upload-dragger
       :file-list="fileList"
       :before-upload="beforeUpload"
+      @remove="fileList = []"
       :max-count="1"
       accept=".docx,.pdf"
     >
       <p class="ant-upload-drag-icon">
-        <InboxOutlined />
+        <Icon :icon="sync" width="48" />
       </p>
       <p class="ant-upload-text">上传更新后的 SOP</p>
-      <p class="ant-upload-hint">同一编号会删掉旧 chunk 和向量，再写入新版本。更新过程中这份文档暂时检索不到。</p>
+      <p class="ant-upload-hint">同一编号会替换旧版本。更新期间暂时搜不到该文档。</p>
     </a-upload-dragger>
-    <a-button type="primary" :loading="uploading" style="margin: 16px 0" @click="handleUpload">
+    <a-button type="primary" :loading="uploading" :disabled="!fileList.length" style="margin: 16px 0 26px" @click="handleUpload">
       上传并更新
     </a-button>
 
@@ -127,9 +129,10 @@ onMounted(refresh)
     />
 
     <h3>更新目录</h3>
-    <a-table
+    <RecordTable
       row-key="fileName"
       :columns="inboxColumns"
+      :scroll="{ x: 620 }"
       :data-source="inbox"
       :pagination="false"
       size="small"
@@ -139,12 +142,13 @@ onMounted(refresh)
         <template v-else-if="column.key === 'fileSize'">{{ formatSize(record.fileSize) }}</template>
         <template v-else-if="column.key === 'lastModified'">{{ formatTime(record.lastModified) }}</template>
       </template>
-    </a-table>
+    </RecordTable>
 
     <h3 style="margin-top: 24px">最近更新记录</h3>
-    <a-table
+    <RecordTable
       row-key="id"
       :columns="logColumns"
+      :scroll="{ x: 860 }"
       :data-source="logs"
       :pagination="false"
       size="small"
@@ -152,6 +156,6 @@ onMounted(refresh)
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'createTime'">{{ formatTime(record.createTime) }}</template>
       </template>
-    </a-table>
+    </RecordTable>
   </div>
 </template>

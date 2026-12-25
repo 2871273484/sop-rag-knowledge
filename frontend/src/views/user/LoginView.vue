@@ -2,7 +2,10 @@
 import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { LockOutlined, UserOutlined } from '@ant-design/icons-vue'
+import { Icon } from '@iconify/vue'
+import lock from '@iconify-icons/ph/lock-simple'
+import person from '@iconify-icons/ph/user'
+import arrow from '@iconify-icons/ph/arrow-right'
 import { register } from '../../api/user'
 import { useUserStore } from '../../stores/user'
 
@@ -82,10 +85,14 @@ async function handleSubmit() {
 
 <template>
   <div class="login-container">
+    <div class="seaside">
+      <div class="brand"><img src="/positive.svg" width="42" alt="" />Positive</div>
+      <h2>SOP 知识库</h2>
+    </div>
     <div class="login-box">
       <div class="login-header">
-        <h1>Positive</h1>
-        <p>{{ isLogin ? '欢迎回来' : '创建账号' }}</p>
+        <h1>{{ isLogin ? '欢迎回来' : '创建账号' }}</h1>
+        <p>{{ isLogin ? '登录后，继续上次的对话。' : '注册后就能查 SOP。' }}</p>
       </div>
 
       <a-form
@@ -100,10 +107,9 @@ async function handleSubmit() {
             v-model:value="formState.userAccount"
             placeholder="请输入账号"
             size="large"
-            autocomplete="off"
-            @pressEnter="handleSubmit"
+            autocomplete="username"
           >
-            <template #prefix><UserOutlined /></template>
+            <template #prefix><Icon :icon="person" /></template>
           </a-input>
         </a-form-item>
 
@@ -112,10 +118,9 @@ async function handleSubmit() {
             v-model:value="formState.userPassword"
             placeholder="请输入密码"
             size="large"
-            autocomplete="new-password"
-            @pressEnter="handleSubmit"
+            :autocomplete="isLogin ? 'current-password' : 'new-password'"
           >
-            <template #prefix><LockOutlined /></template>
+            <template #prefix><Icon :icon="lock" /></template>
           </a-input-password>
         </a-form-item>
 
@@ -126,24 +131,20 @@ async function handleSubmit() {
             size="large"
             autocomplete="new-password"
           >
-            <template #prefix><LockOutlined /></template>
+            <template #prefix><Icon :icon="lock" /></template>
           </a-input-password>
         </a-form-item>
 
         <a-form-item>
           <a-button type="primary" html-type="submit" :loading="loading" size="large" block>
-            {{ isLogin ? '登录' : '注册' }}
+            {{ isLogin ? '登录' : '注册' }} <Icon v-if="!loading" :icon="arrow" />
           </a-button>
         </a-form-item>
       </a-form>
 
       <div class="login-footer">
-        <span v-if="isLogin">
-          还没有账号？<a @click="toggleMode">立即注册</a>
-        </span>
-        <span v-else>
-          已有账号？<a @click="toggleMode">立即登录</a>
-        </span>
+        {{ isLogin ? '还没有账号？' : '已有账号？' }}
+        <button :disabled="loading" @click="toggleMode">{{ isLogin ? '立即注册' : '立即登录' }}</button>
       </div>
     </div>
   </div>
@@ -151,53 +152,61 @@ async function handleSubmit() {
 
 <style scoped>
 .login-container {
-  width: 100%;
-  height: 100vh;
-  display: flex;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1.25fr minmax(450px, 1fr);
   align-items: center;
-  justify-content: center;
-  background: #f0f2f5;
+  background: linear-gradient(110deg,#eef6f2,#fff 88%);
+  padding: 20px;
 }
+.seaside {
+  align-self: stretch;
+  border-radius: 24px;
+  padding: 5vw;
+  background: linear-gradient(140deg,#f4fbf8e6,transparent 53%), url('../../assets/positive-seaside.webp') 72% 55% / cover;
+}
+.seaside h2 { color: #163f3c; font-size: clamp(28px, 3vw, 48px); margin: 24px 0; letter-spacing: -.03em; }
+.brand { font-size: 29px; }
 
 .login-box {
-  width: 400px;
-  max-width: calc(100% - 32px);
-  padding: 40px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  width: min(76%, 380px);
+  margin: 32px auto;
 }
-
-.login-header {
-  text-align: center;
-  margin-bottom: 30px;
-}
+.login-box :deep(.ant-input-prefix) { color: var(--muted); margin-right: 10px; font-size: 20px; }
+.login-header { margin-bottom: 30px; }
 
 .login-header h1 {
   margin: 0 0 8px;
-  color: #1677ff;
-  font-size: 28px;
+  color: var(--ink);
+  font-size: 32px;
   font-weight: 700;
 }
 
 .login-header p {
   margin: 0;
-  color: #666;
-  font-size: 14px;
+  color: var(--muted);
+  font-size: 15px;
 }
 
 .login-footer {
-  text-align: center;
   margin-top: 4px;
-  color: #666;
+  color: var(--muted);
 }
 
-.login-footer a {
-  color: #1677ff;
-  cursor: pointer;
+.login-footer button {
+  color: var(--teal);
+  background: none;
+  border: 0;
+  font-weight: 600;
 }
-
-.login-footer a:hover {
-  text-decoration: underline;
+.login-footer button:hover { text-decoration: underline; }
+@media (max-width: 820px) {
+  .login-container { display: block; padding: 12px; }
+  .seaside { height: clamp(150px, 27vh, 240px); background-position: 80% 52%; }
+  .brand { font-size: 23px; }
+  .seaside h2 { margin-top: 10px; font-size: 24px; }
+  .login-box { width: min(90%,420px); }
+  .login-header { margin-bottom: 20px; }
+  .login-header h1 { font-size: 26px; }
 }
 </style>

@@ -1,6 +1,11 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
+import { Icon } from '@iconify/vue'
+import clock from '@iconify-icons/ph/clock-counter-clockwise'
+import plus from '@iconify-icons/ph/plus'
+import arrow from '@iconify-icons/ph/arrow-up'
+import { chatEntry, examples } from '../../stores/chatEntry'
 import { listChatSessions, loadChatHistory, streamChat } from '../../api/chat'
 import PageHead from '../../components/PageHead.vue'
 import { formatTime } from '../../utils/format'
@@ -25,6 +30,19 @@ const detailOpen = ref(false)
 const historyOpen = ref(false)
 const sessions = ref([])
 const listRef = ref()
+const restoring = ref(false)
+const historyLoading = ref(false)
+const inputRef = ref()
+let follow = true
+
+function trackScroll() {
+  const el = listRef.value
+  follow = el.scrollHeight - el.scrollTop - el.clientHeight < 70
+}
+
+watch([answer, pendingQuestion, turns, steps], () => {
+  if (follow && listRef.value) listRef.value.scrollTop = listRef.value.scrollHeight
+}, { flush: 'post' })
 
 const currentStep = computed(() => steps.value[steps.value.length - 1] || null)
 const citedList = computed(() => citations.value.filter((item) => item.cited || item.verified))
@@ -57,11 +75,13 @@ function onAskKeydown(event) {
 }
 
 async function handleAsk() {
+  if (loading.value || restoring.value) return
   const text = question.value.trim()
   if (!text) {
     message.warning('请输入问题')
     return
   }
+  follow = true
   loading.value = true
   pendingQuestion.value = text
   question.value = ''
@@ -113,8 +133,6 @@ async function handleAsk() {
   } finally {
     loading.value = false
     pendingQuestion.value = ''
-    await nextTick()
-    listRef.value?.scrollTo({ top: listRef.value.scrollHeight, behavior: 'smooth' })
   }
 }
 
@@ -143,10 +161,13 @@ function startNewChat() {
   turns.value = []
   resetLiveAnswer()
   question.value = ''
+  inputRef.value?.focus()
 }
 
 async function restoreSession(id) {
   if (!id) return
+  restoring.value = true
+  follow = true
   try {
     const history = await loadChatHistory(id)
     const messages = history?.messages || []
@@ -169,15 +190,20 @@ async function restoreSession(id) {
     }
   } catch {
     sessionStorage.removeItem(SESSION_KEY)
+  } finally {
+    restoring.value = false
   }
 }
 
 async function openHistory() {
   historyOpen.value = true
+  historyLoading.value = true
   try {
     sessions.value = (await listChatSessions(20)) || []
   } catch {
     sessions.value = []
+  } finally {
+    historyLoading.value = false
   }
 }
 
@@ -188,11 +214,24 @@ async function openSession(item) {
 }
 
 onMounted(async () => {
-  const saved = sessionStorage.getItem(SESSION_KEY)
-  if (saved) {
-    await restoreSession(saved)
+  const entry = chatEntry.value
+  chatEntry.value = null
+  if (entry?.question || entry?.fresh) {
+    startNewChat()
+    if (entry.question) {
+      question.value = entry.question
+      await handleAsk()
+    }
+    return
   }
+  await restoreSession(entry?.sessionId || sessionStorage.getItem(SESSION_KEY))
+  if (entry?.history) openHistory()
 })
+
+function pickExample(text) {
+  question.value = text
+  nextTick(() => inputRef.value?.focus())
+}
 
 function splitAnswer(text) {
   if (!text) return []
@@ -245,46 +284,40 @@ function sourceLabel(hit) {
 </script>
 
 <template>
-  <div>
+  <div class="chat">
     <PageHead
-      kicker="问答"
       title="SOP 问答"
-      note="同一会话会记住最近 10 轮。追问上一个参数或章节时，直接接着问。"
+      note="同一会话记住最近 10 轮。"
     >
       <a-space>
-        <a-button @click="openHistory">历史会话</a-button>
-        <a-button @click="startNewChat">新开一轮</a-button>
+        <a-button :disabled="loading || restoring" @click="openHistory"><Icon :icon="clock" />历史会话</a-button>
+        <a-button :disabled="loading || restoring" @click="startNewChat"><Icon :icon="plus" />新建会话</a-button>
       </a-space>
     </PageHead>
 
-    <div class="ask-bar">
-      <a-textarea
-        v-model:value="question"
-        :rows="3"
-        placeholder="例如：如何建立程式、焊接温度设多少、那个胶水怎么涂。Enter 发送，Shift+Enter 换行"
-        @keydown="onAskKeydown"
-      />
-      <a-button type="primary" :loading="loading" @click="handleAsk">提问</a-button>
-    </div>
-
-    <div ref="listRef" class="chat-panel">
+    <div ref="listRef" class="chat-panel" @scroll="trackScroll">
+      <a-skeleton v-if="restoring" active />
+      <section v-else-if="!turns.length && !pendingQuestion && !answer" class="welcome">
+        <img src="/positive.svg" width="48" alt="" />
+        <h3>从一个工艺问题开始</h3>
+        <button v-for="text in examples" :key="text" @click="pickExample(text)">{{ text }}</button>
+      </section>
       <div v-for="(turn, index) in pastTurns" :key="'turn-' + index" class="turn-card" :class="turn.role">
-        <div class="turn-head">{{ turn.role === 'user' ? '提问' : '回答' }}</div>
+        <div v-if="turn.role !== 'user'" class="turn-head"><img src="/positive.svg" width="23" alt="" /> Positive</div>
         <div class="turn-body">{{ turn.content }}</div>
       </div>
 
       <div v-if="pendingQuestion" class="turn-card user">
-        <div class="turn-head">提问</div>
         <div class="turn-body">{{ pendingQuestion }}</div>
       </div>
 
-      <p v-if="loading && currentStep" class="status-line">
-        {{ currentStep.title }}<span v-if="!answer">，请稍等</span>
+      <p v-if="loading && !answer" class="status-line" role="status">
+        <a-spin size="small" /> {{ currentStep?.title || '正在查找 SOP' }}
       </p>
 
       <div v-if="answer" class="answer-card" :class="{ refused }">
         <div class="answer-head">
-          <span>回答</span>
+          <img src="/positive.svg" width="23" alt="" /><strong>Positive</strong>
           <a-tag v-if="route === 'faq'" color="green">FAQ 直出</a-tag>
           <a-tag v-else-if="route === 'rag'" color="blue">RAG 生成</a-tag>
           <a-tag v-else-if="route === 'refuse'" color="orange">拒答</a-tag>
@@ -325,14 +358,29 @@ function sourceLabel(hit) {
       </div>
     </div>
 
+    <div class="ask-bar surface">
+      <textarea
+        ref="inputRef" v-model="question" rows="2" aria-label="提问"
+        :placeholder="turns.length ? '继续追问，或聊聊另一个参数…' : '输入问题，尽量带上机台或工序…'"
+        @keydown="onAskKeydown"
+      />
+      <footer>
+        <span>Enter 发送 · Shift + Enter 换行</span>
+        <a-button type="primary" :loading="loading" :disabled="restoring || !question.trim()" @click="handleAsk">
+          <Icon v-if="!loading" :icon="arrow" />{{ loading ? '回答中' : '发送' }}
+        </a-button>
+      </footer>
+    </div>
     <a-drawer
       v-model:open="historyOpen"
       title="历史会话"
       width="420"
       destroy-on-close
     >
-      <p v-if="!sessions.length" class="source-meta">还没有可查的历史会话。</p>
+      <a-skeleton v-if="historyLoading" active />
+      <p v-else-if="!sessions.length" class="source-meta">还没有历史会话。</p>
       <button
+        v-else
         v-for="item in sessions"
         :key="item.sessionId"
         type="button"
@@ -402,29 +450,59 @@ function sourceLabel(hit) {
 </template>
 
 <style scoped>
-.ask-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: start;
-  margin-bottom: 16px;
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--bar) - var(--gutter) - 42px);
+  min-height: 410px;
 }
+.chat-panel, .ask-bar { max-width: 900px; width: 100%; margin: 0 auto; }
+.chat-panel { flex: 1; overflow: auto; padding: 0 10px 16px 0; scrollbar-width: thin; }
+.ask-bar { padding: 16px; box-shadow: 0 6px 28px #193d350d; }
+.ask-bar:focus-within { border-color: #68b0a3; box-shadow: 0 0 0 3px #4bae991a; }
+textarea {
+  border: 0;
+  width: 100%;
+  resize: none;
+  outline: 0;
+  background: none;
+  font-size: 16px;
+}
+footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+footer span { font-size: 12px; color: var(--muted); }
+.welcome { margin: clamp(20px, 12vh, 150px) 0 0 4%; }
+.welcome h3 { font-size: clamp(22px, 2vw, 30px); margin: 12px 0 18px; }
+.welcome button {
+  padding: 10px 13px;
+  border-radius: 12px;
+  margin: 0 9px 10px 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.welcome button:hover, .history-item:hover, .source-chip:hover { border-color: #61b0a3; color: var(--teal); }
+.turn-card, .answer-card { font-size: 16px; line-height: 1.85; overflow-wrap: anywhere; }
 
 .turn-card {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  background: #fafafa;
+  margin: 12px 0 24px;
+  padding: 12px 18px;
 }
 
 .turn-card.user {
-  background: #f6ffed;
-  border-color: #d9f7be;
+  width: fit-content;
+  max-width: 86%;
+  margin-left: auto;
+  background: linear-gradient(130deg,#def2eb,#cfede6);
+  color: #164d47;
+  border-radius: 18px 18px 4px 18px;
 }
 
-.turn-head {
-  color: rgba(0, 0, 0, 0.45);
+.turn-head, .answer-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--teal);
+  font-size: 15px;
+  font-weight: 650;
   margin-bottom: 6px;
 }
 
@@ -440,36 +518,32 @@ function sourceLabel(hit) {
   width: 100%;
   margin-bottom: 10px;
   padding: 10px 12px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
   cursor: pointer;
   text-align: left;
 }
 
 .history-item span {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--muted);
   font-size: 12px;
-}
-
-.chat-panel {
-  max-height: calc(100vh - 280px);
-  overflow: auto;
 }
 
 .status-line {
   margin: 0 0 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--muted);
 }
 
+.turn-card.assistant,
 .answer-card,
 .cite-card,
 .eval-list {
   margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  background: #fff;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 4px 18px 18px;
+  background: var(--paper);
 }
 
 .answer-card.refused {
@@ -506,7 +580,7 @@ h4 + pre {
   border: 0;
   background: none;
   padding: 0;
-  color: #1677ff;
+  color: var(--teal);
   cursor: pointer;
   font: inherit;
 }
@@ -523,10 +597,11 @@ h4 + pre {
 
 .source-chip {
   padding: 2px 8px;
-  border: 1px solid #d9d9d9;
-  border-radius: 999px;
-  background: #fafafa;
-  color: rgba(0, 0, 0, 0.88);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f6faf8;
+  color: var(--ink);
+  font-size: 13px;
 }
 
 .source-chip em {
@@ -559,7 +634,14 @@ h4 + pre {
   color: #d46b08;
 }
 
-.source-meta {
-  color: rgba(0, 0, 0, 0.45);
+.source-meta, .source-label { color: var(--muted); }
+@media (max-width: 640px) {
+  .chat { height: calc(100dvh - var(--bar) - 32px); }
+  .chat-panel { padding-right: 0; }
+  .chat :deep(.note), footer span { display: none; }
+  footer { justify-content: flex-end; margin-top: 0; }
+  .welcome { margin: 14px 0; }
+  .welcome button { display: block; }
+  .ask-bar, .turn-card.assistant, .answer-card { padding: 12px; }
 }
 </style>

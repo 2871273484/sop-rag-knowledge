@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { addUser } from '../../api/user'
+import PageHead from '../../components/PageHead.vue'
 
 const router = useRouter()
 const formRef = ref()
@@ -39,14 +40,15 @@ async function handleSubmit() {
 
 <template>
   <div>
-    <a-page-header title="添加用户" sub-title="创建新用户账号" @back="router.back()" />
-    <a-card class="form-card">
+    <PageHead title="添加用户" note="填写账号，分配角色。">
+      <a-button @click="router.push('/user')">返回列表</a-button>
+    </PageHead>
+    <div class="form-card paper-panel">
       <a-form
         ref="formRef"
         :model="userForm"
         :rules="rules"
-        :label-col="{ span: 4 }"
-        :wrapper-col="{ span: 16 }"
+        layout="vertical"
         @finish="handleSubmit"
       >
         <a-form-item label="用户账号" name="userAccount">
@@ -61,7 +63,7 @@ async function handleSubmit() {
             <a-select-option value="admin">管理员</a-select-option>
           </a-select>
         </a-form-item>
-        <a-form-item :wrapper-col="{ offset: 4, span: 16 }">
+        <a-form-item>
           <a-alert message="默认密码为 12345678" type="info" show-icon style="margin-bottom: 16px" />
           <a-space>
             <a-button type="primary" html-type="submit" :loading="loading">提交</a-button>
@@ -69,12 +71,14 @@ async function handleSubmit() {
           </a-space>
         </a-form-item>
       </a-form>
-    </a-card>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .form-card {
-  max-width: 800px;
+  max-width: 640px;
+  padding: clamp(18px, 2vw, 32px);
 }
+.form-card :deep(.ant-form-item:last-child) { margin-bottom: 0; }
 </style>

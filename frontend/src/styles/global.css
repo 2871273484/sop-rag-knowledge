@@ -1,3 +1,13 @@
+:root {
+  --ink: #203635;
+  --muted: #607471;
+  --teal: #08736b;
+  --line: #dfe8e5;
+  --paper: linear-gradient(125deg, #fff 58%, #fcfdfc);
+  --soft-shadow: 0 3px 8px rgb(21 54 46 / 3%), 0 9px 30px rgb(21 54 46 / 2%);
+  --ease: cubic-bezier(.2, .75, .25, 1);
+}
+
 html,
 body,
 #app {
@@ -6,32 +16,58 @@ body,
 
 body {
   margin: 0;
-  background: #f5f5f5;
-  color: rgba(0, 0, 0, 0.88);
-  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: radial-gradient(ellipse at 85% 5%, #edf5f2, transparent 60%), #f6f8f7;
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.shell {
-  min-height: 100vh;
+button, input, textarea { font: inherit; color: inherit; }
+button, summary { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid #4eb5aa; outline-offset: 3px; }
+::selection { background: #c8ede3; }
+svg[role="img"] { flex: none; vertical-align: -.17em; }
+.brand {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--ink);
+  font: 750 25px/1 "Segoe UI", sans-serif;
+  letter-spacing: -.045em;
 }
-
+.brand:hover { color: var(--teal); }
+.shell { font-variant-numeric: tabular-nums; }
+.surface, .paper-panel, .search-area, .content .ant-table-wrapper {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 17px;
+  box-shadow: var(--soft-shadow);
+  min-width: 0;
+}
+.content h3 { font-size: 17px; font-weight: 650; margin: 0 0 14px; }
 .page-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
 }
 
 .page-head h2 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: clamp(24px, 2vw, 31px);
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.35;
 }
 
 .note {
-  margin: 4px 0 0;
-  color: rgba(0, 0, 0, 0.45);
+  margin: 7px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .page-head-extra {
@@ -40,56 +76,71 @@ body {
   flex-wrap: wrap;
 }
 
-.paper-panel {
-  margin-bottom: 16px;
-  padding: 16px 16px 0;
-  background: #fff;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
+.page-head-extra:empty { display: none; }
+.paper-panel, .search-area {
+  margin-bottom: 18px;
+  padding: 20px;
+}
+.search-area .ant-form-inline { gap: 14px 20px; }
+.search-area .ant-form-inline .ant-form-item { margin: 0; }
+.search-area .ant-form-item:first-child { flex: 1 1 245px; max-width: 480px; }
+.content .ant-table-wrapper { overflow: hidden; }
+.content .ant-table-wrapper .ant-table { background: transparent; }
+.content .ant-table-wrapper .ant-table-cell { overflow-wrap: anywhere; }
+.content .ant-table-wrapper .ant-table-thead > tr > th {
+  font-size: 13px;
+  padding-block: 14px;
+  border-radius: 0;
+}
+.content .ant-table-wrapper .ant-table-tbody > tr > td {
+  padding-block: 16px;
+  border-bottom-color: #ebf0ee;
+}
+.content .ant-table-wrapper .ant-table-pagination { margin: 16px 20px; row-gap: 8px; }
+.content .ant-pagination-total-text { margin-right: auto; color: var(--muted); }
+.ant-app .ant-avatar { background: linear-gradient(140deg,#cdece2,#a7dcd4); color: #12574f; font-weight: 650; }
+.ant-app .ant-btn { box-shadow: none; font-weight: 500; }
+.ant-app .ant-btn > svg[role="img"] { margin-inline-end: 7px; font-size: 17px; }
+.ant-app .ant-btn > svg[role="img"]:last-child { margin-inline: 7px 0; }
+.ant-app .ant-btn-primary {
+  background-image: linear-gradient(120deg, rgb(255 255 255 / 5%), transparent);
+  box-shadow: 0 2px 4px rgb(10 80 71 / 12%);
+}
+.content .ant-btn-link { padding-inline: 5px; }
+.ant-app .ant-tag { border-radius: 6px; border: none; padding: 2px 8px; }
+.ant-app .ant-tag-green { background: #e2f5ed; color: #137052; }
+.ant-app .ant-tag-blue { background: #e4f2f7; color: #236579; }
+.ant-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
+.ant-drawer .ant-drawer-body, .ant-modal .ant-modal-content { overflow-wrap: anywhere; }
+.ant-modal .ant-modal-title, .ant-drawer .ant-drawer-title { font-size: 19px; }
+.ant-modal .ant-modal-body { padding-top: 10px; }
+.ant-modal .ant-form-item { margin-bottom: 16px; }
+.content .ant-upload-wrapper .ant-upload-drag {
+  padding: 32px 14px;
+  background: linear-gradient(125deg,#f9fdfb,#eef7f4);
+  border-color: #a3c8bb;
+  border-radius: 16px;
+}
+.content .ant-upload-drag svg[role="img"] { color: var(--teal); }
+.content .ant-upload-wrapper .ant-upload-drag p.ant-upload-hint { color: var(--muted); }
+.content .ant-upload-wrapper .ant-upload-drag p.ant-upload-text { font-weight: 600; }
+@media (max-width: 680px) {
+  .page-head { margin-bottom: 18px; gap: 12px; }
+  .paper-panel, .search-area { padding: 14px; }
+  .search-area .ant-form-inline .ant-form-item { width: 100%; max-width: none; }
+  .search-area .ant-form-inline .ant-form-item-label { padding-bottom: 4px; }
+  .search-area .ant-select { width: 100% !important; }
+  .content .ant-table-wrapper .ant-table-pagination { margin: 12px; }
+  .page-head-extra .ant-space { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 
-.auth-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: #f5f5f5;
-}
-
-.auth-card {
-  width: 400px;
-  max-width: 100%;
-  padding: 32px 32px 20px;
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-.auth-card h1 {
-  margin: 0 0 8px;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.auth-desc {
-  margin: 0 0 24px;
-  color: rgba(0, 0, 0, 0.45);
-}
-
-.auth-card .switch {
-  margin-top: 16px;
-}
-
-.home-grid,
 .profile-grid {
   display: grid;
   gap: 16px;
   align-items: start;
-}
-
-.home-grid {
-  grid-template-columns: minmax(0, 1.6fr) minmax(240px, 0.7fr);
 }
 
 .profile-grid {
@@ -119,7 +170,6 @@ body {
 }
 
 @media (max-width: 900px) {
-  .home-grid,
   .profile-grid {
     grid-template-columns: 1fr;
   }

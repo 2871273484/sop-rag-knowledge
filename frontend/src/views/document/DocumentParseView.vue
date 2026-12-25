@@ -2,7 +2,8 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { InboxOutlined } from '@ant-design/icons-vue'
+import { Icon } from '@iconify/vue'
+import upload from '@iconify-icons/ph/cloud-arrow-up'
 import { parseDocument } from '../../api/document'
 import DocumentResultPanel from '../../components/DocumentResultPanel.vue'
 import PageHead from '../../components/PageHead.vue'
@@ -54,9 +55,8 @@ async function handleParse() {
 <template>
   <div>
     <PageHead
-      kicker="知识库"
       title="文档解析"
-      note="上传一份 SOP 后，系统会解析、切块，并直接做 BGE-M3 双向量入库。"
+      note="上传后自动解析并入库。"
     >
       <a-button @click="router.push('/document')">文档列表</a-button>
     </PageHead>
@@ -70,10 +70,10 @@ async function handleParse() {
         @remove="onRemove"
       >
         <p class="ant-upload-drag-icon">
-          <InboxOutlined />
+          <Icon :icon="upload" width="48" />
         </p>
-        <p class="ant-upload-text">点击或拖拽 SOP 文件到这里</p>
-        <p class="ant-upload-hint">支持 .docx 和 .pdf，单份不超过 30MB。上传后会直接完成双向量入库。</p>
+        <p class="ant-upload-text">点这里选文件，或拖进来</p>
+        <p class="ant-upload-hint">DOCX / PDF · 单份不超过 30 MB</p>
       </a-upload-dragger>
       <div class="parse-actions">
         <a-button type="primary" :loading="parsing" :disabled="!fileList.length" @click="handleParse">

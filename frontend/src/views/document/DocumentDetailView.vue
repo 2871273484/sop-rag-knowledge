@@ -49,7 +49,6 @@ watch(() => route.params.id, fetchDetail)
 <template>
   <div>
     <PageHead
-      kicker="知识库"
       title="文档详情"
       :note="result ? `${result.metadata?.documentCode || result.fileName} · 解析于 ${formatTime(result.createTime)}` : '查看解析后的标题、条款和参数表。'"
     >

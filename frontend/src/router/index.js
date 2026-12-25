@@ -109,8 +109,9 @@ router.beforeEach(async (to) => {
   return true
 })
 
-router.afterEach(() => {
-  document.title = 'Positive'
+router.afterEach((to) => {
+  document.title = `${to.meta.title || 'SOP 知识库'} · Positive`
+  window.scrollTo(0, 0)
 })
 
 export default router
