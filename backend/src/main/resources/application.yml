@@ -105,6 +105,10 @@ sop:
     rerank-related-score: 0.25
     memory-window: 10
     memory-ttl-seconds: 1800
+  update:
+    enabled: true
+    inbox-dir: ../docs/sop-inbox
+    scan-cron: "0 0 2 * * ?"
 
 management:
   endpoints:

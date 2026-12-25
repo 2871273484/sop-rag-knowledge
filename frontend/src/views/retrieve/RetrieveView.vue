@@ -62,8 +62,9 @@ function score(value) {
             <span>精排 {{ score(hit.rerankScore) }} · RRF {{ score(hit.rrfScore) }}</span>
           </div>
           <p class="hit-sub">
+            来源 {{ hit.documentCode || '未编号' }}-{{ hit.version || '未知版本' }} ·
             章节 {{ hit.sectionNo || '—' }} · 页 {{ hit.pageNo || '—' }} ·
-            来源 {{ (hit.sources || []).join(' + ') || '—' }} ·
+            召回 {{ (hit.sources || []).join(' + ') || '—' }} ·
             稠密 {{ score(hit.denseScore) }} · 稀疏 {{ score(hit.sparseScore) }}
           </p>
           <p class="hit-content">{{ hit.content }}</p>

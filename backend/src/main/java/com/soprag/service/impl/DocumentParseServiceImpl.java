@@ -47,11 +47,7 @@ public class DocumentParseServiceImpl implements DocumentParseService {
         try {
             tempFile = File.createTempFile("sop-parse-", "." + suffix);
             file.transferTo(tempFile);
-            validateMagic(tempFile, suffix);
-            if ("docx".equals(suffix)) {
-                return wordDocumentParser.parse(tempFile, originalName);
-            }
-            return pdfDocumentParser.parse(tempFile, originalName);
+            return parse(tempFile, originalName);
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -60,6 +56,33 @@ public class DocumentParseServiceImpl implements DocumentParseService {
             if (tempFile != null && tempFile.exists() && !tempFile.delete()) {
                 tempFile.deleteOnExit();
             }
+        }
+    }
+
+    @Override
+    public ParsedDocumentVO parse(File file, String originalName) {
+        if (file == null || !file.isFile()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请提供 SOP 文件");
+        }
+        String fileName = StringUtils.defaultIfBlank(originalName, file.getName());
+        String suffix = suffixOf(fileName);
+        if (!"docx".equals(suffix) && !"pdf".equals(suffix)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "仅支持 Word（.docx）和 PDF 文件");
+        }
+        long maxBytes = parseProperties.getMaxFileSizeMb() * 1024L * 1024L;
+        if (file.length() > maxBytes) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件过大，单份 SOP 请控制在 30MB 以内");
+        }
+        try {
+            validateMagic(file, suffix);
+            if ("docx".equals(suffix)) {
+                return wordDocumentParser.parse(file, fileName);
+            }
+            return pdfDocumentParser.parse(file, fileName);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "文档解析失败");
         }
     }
 

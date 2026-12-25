@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,10 +59,34 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     @Transactional(rollbackFor = Exception.class)
     public ParsedDocumentVO parseAndSave(MultipartFile file, User loginUser) {
         ParsedDocumentVO parsed = documentParseService.parse(file);
-        Document document = new Document();
+        return saveParsed(parsed, file.getSize(), loginUser, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ParsedDocumentVO parseAndSaveFile(File file, String originalName, User loginUser) {
+        ParsedDocumentVO parsed = documentParseService.parse(file, originalName);
+        return saveParsed(parsed, file.length(), loginUser, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ParsedDocumentVO replaceFromFile(long documentId, File file, String originalName, User loginUser) {
+        Document existing = this.getById(documentId);
+        if (existing == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+        }
+        ParsedDocumentVO parsed = documentParseService.parse(file, originalName);
+        documentBlockService.remove(new LambdaQueryWrapper<DocumentBlock>().eq(DocumentBlock::getDocumentId, documentId));
+        jdbcTemplate.update("DELETE FROM document_chunk WHERE \"documentId\" = ?", documentId);
+        return saveParsed(parsed, file.length(), loginUser, existing);
+    }
+
+    private ParsedDocumentVO saveParsed(ParsedDocumentVO parsed, long fileSize, User loginUser, Document existing) {
+        Document document = existing == null ? new Document() : existing;
         document.setFileName(parsed.getFileName());
         document.setFileType(parsed.getFileType());
-        document.setFileSize(file.getSize());
+        document.setFileSize(fileSize);
         document.setDocumentCode(parsed.getMetadata().get("documentCode"));
         document.setTitle(parsed.getMetadata().get("title"));
         document.setVersion(parsed.getMetadata().get("version"));
@@ -76,14 +101,14 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         if (loginUser != null) {
             document.setUserId(loginUser.getId());
         }
-        boolean saved = this.save(document);
+        boolean saved = existing == null ? this.save(document) : this.updateById(document);
         if (!saved || document.getId() == null) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "解析结果保存失败");
         }
         saveBlocks(document.getId(), parsed.getBlocks());
         Document stored = this.getById(document.getId());
         parsed.setId(document.getId());
-        parsed.setFileSize(file.getSize());
+        parsed.setFileSize(fileSize);
         if (stored != null) {
             parsed.setCreateTime(stored.getCreateTime());
         }
@@ -131,6 +156,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 Document::getVectorStatus,
                 Document::getChunkCount,
                 Document::getVectorizedAt,
+                Document::getFileHash,
+                Document::getUpdateMessage,
                 Document::getCreateTime
         );
         if (queryRequest != null) {
@@ -241,6 +268,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         vo.setVectorStatus(document.getVectorStatus());
         vo.setChunkCount(document.getChunkCount());
         vo.setVectorizedAt(document.getVectorizedAt());
+        vo.setFileHash(document.getFileHash());
+        vo.setUpdateMessage(document.getUpdateMessage());
         vo.setCreateTime(document.getCreateTime());
         return vo;
     }

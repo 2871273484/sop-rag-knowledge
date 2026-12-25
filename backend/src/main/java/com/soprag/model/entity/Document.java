@@ -63,6 +63,15 @@ public class Document implements Serializable {
     @TableField("\"vectorizedAt\"")
     private Date vectorizedAt;
 
+    @TableField("\"fileHash\"")
+    private String fileHash;
+
+    @TableField("\"sourcePath\"")
+    private String sourcePath;
+
+    @TableField("\"updateMessage\"")
+    private String updateMessage;
+
     @TableField("\"userId\"")
     private Long userId;
 

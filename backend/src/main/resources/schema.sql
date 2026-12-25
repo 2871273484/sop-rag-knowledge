@@ -88,3 +88,25 @@ CREATE TABLE IF NOT EXISTS faq (
 );
 
 CREATE INDEX IF NOT EXISTS idx_faq_embedding ON faq USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
+
+ALTER TABLE document ADD COLUMN IF NOT EXISTS "fileHash" VARCHAR(64);
+ALTER TABLE document ADD COLUMN IF NOT EXISTS "sourcePath" VARCHAR(1024);
+ALTER TABLE document ADD COLUMN IF NOT EXISTS "updateMessage" VARCHAR(512);
+ALTER TABLE document_chunk ADD COLUMN IF NOT EXISTS version VARCHAR(64);
+
+CREATE TABLE IF NOT EXISTS document_update_log (
+    id BIGSERIAL PRIMARY KEY,
+    "documentId" BIGINT,
+    "documentCode" VARCHAR(128),
+    "fileName" VARCHAR(512),
+    "oldVersion" VARCHAR(64),
+    "newVersion" VARCHAR(64),
+    "fileHash" VARCHAR(64),
+    action VARCHAR(32) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    message VARCHAR(1024),
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_update_log_code ON document_update_log ("documentCode");
+CREATE INDEX IF NOT EXISTS idx_document_file_hash ON document ("fileHash");

@@ -9,9 +9,15 @@ import com.soprag.model.vo.DocumentVO;
 import com.soprag.model.vo.parse.ParsedDocumentVO;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.File;
+
 public interface DocumentService extends IService<Document> {
 
     ParsedDocumentVO parseAndSave(MultipartFile file, User loginUser);
+
+    ParsedDocumentVO parseAndSaveFile(File file, String originalName, User loginUser);
+
+    ParsedDocumentVO replaceFromFile(long documentId, File file, String originalName, User loginUser);
 
     ParsedDocumentVO getParsedDocument(long id);
 

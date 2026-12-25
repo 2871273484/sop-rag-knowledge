@@ -38,6 +38,10 @@ public class DocumentVO implements Serializable {
 
     private Date vectorizedAt;
 
+    private String fileHash;
+
+    private String updateMessage;
+
     private Date createTime;
 
     private static final long serialVersionUID = 1L;

@@ -1,6 +1,6 @@
 # SOP 智能问答系统
 
-封装一厂 SOP 知识库：上传 Word/PDF 后解析、父子切块，写入 BGE-M3 稠密和稀疏向量。提问走 FAQ 前置，未命中再做双向量混合检索、RRF、Reranker 精排，然后评估、改写和生成。
+封装一厂 SOP 知识库：上传 Word/PDF 后解析、父子切块，写入 BGE-M3 稠密和稀疏向量。提问走 FAQ 前置，未命中再做双向量混合检索、RRF、Reranker 精排，然后评估、改写和生成。SOP 改完后放到 `docs/sop-inbox`，由单独的文档更新接口扫描；夜间 2 点也会自动跑。更新时先删旧 chunk 和向量，再重新解析入库。
 
 - `backend`：Spring Boot 3.5.16 + Java 21
 - `frontend`：Vue 3 + Vite

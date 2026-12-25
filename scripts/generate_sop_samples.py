@@ -326,9 +326,13 @@ def render_sop(sop, path: Path):
 
     add_heading_cn(doc, "4 物料、工装与安全", 1)
     add_heading_cn(doc, "4.1 物料与工装", 2)
+    for para in sop.get("materials_intro", []):
+        add_text(doc, para, first_line=0.74)
     for idx, item in enumerate(sop["materials"], start=1):
         add_clause(doc, f"4.1.{idx}", item)
     add_heading_cn(doc, "4.2 安全注意事项", 2)
+    for para in sop.get("safety_intro", []):
+        add_text(doc, para, first_line=0.74)
     for idx, item in enumerate(sop["safety"], start=1):
         add_clause(doc, f"4.2.{idx}", item)
 
@@ -337,6 +341,8 @@ def render_sop(sop, path: Path):
     for step in sop["steps"]:
         add_heading_cn(doc, step["title"], 2)
         add_text(doc, step["summary"], first_line=0.74)
+        for para in step.get("details", []):
+            add_text(doc, para, first_line=0.74)
         for idx, clause in enumerate(step["clauses"], start=1):
             add_clause(doc, f"{step['no']}.{idx}", clause)
         if step.get("table"):
@@ -366,6 +372,152 @@ def render_sop(sop, path: Path):
 
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(path)
+
+
+PROCESS_EXPAND = {
+    "SOP-RC-001": {
+        "focus": "程式名称、机台编号和关键参数必须与受控清单一致",
+        "check": "工单、机台编号、程式名称和参数卡",
+        "stop": "名称不符、参数超范围或未审核下载",
+    },
+    "SOP-WB-003": {
+        "focus": "焊接温度、超声功率和键合时间必须按原文执行",
+        "check": "机台编号、程式名称、焊接温度实测值和首件外观",
+        "stop": "温度超上限、连续虚焊或程式与机台不匹配",
+    },
+    "SOP-DA-004": {
+        "focus": "点胶量、贴片压力和位置公差必须按参数表执行",
+        "check": "胶点形状、贴片位置、固化温度和首件旋转角",
+        "stop": "胶点异常、位置超差或固化温度偏离",
+    },
+    "SOP-DC-002": {
+        "focus": "刀片参数、进给速度和崩边宽度必须按原文执行",
+        "check": "来料厚度、对刀结果、崩边和清洗效果",
+        "stop": "刀片破裂、崩边超标或来料厚度不符",
+    },
+    "SOP-MK-001": {
+        "focus": "打标内容、模板版本和激光参数必须与工单一致",
+        "check": "字符内容、打标位置、激光功率和首件照片",
+        "stop": "漏打、重影、内容错误或抽排故障",
+    },
+    "SOP-UF-002": {
+        "focus": "底部填充胶回温、针头高度和单颗胶量必须按原文执行",
+        "check": "胶材批号、预热温度、对边胶线和溢胶宽度",
+        "stop": "填充不足、胶量超差或胶材超过使用时限",
+    },
+    "SOP-ET-001": {
+        "focus": "机台编号 PVD001 和刻蚀参数必须原样使用",
+        "check": "腔体压力、射频功率、气体流量和首片刻蚀深度",
+        "stop": "真空不足、功率偏离、深度超差或误调用程式",
+    },
+    "SOP-MD-005": {
+        "focus": "模温、注塑压力和后固化时间必须按原文执行",
+        "check": "键合等待时间、模温、首模充填和冲线情况",
+        "stop": "超时未塑封、模温偏离、冲线或未充填",
+    },
+    "SOP-JS-003": {
+        "focus": "减薄后厚度必须以 §2.1 五点测量值为准",
+        "check": "来料厚度、砂轮状态、五点厚度和片内极差",
+        "stop": "厚度超差、§2.1 未双人签字或砂轮破损",
+    },
+    "SOP-FT-006": {
+        "focus": "测试程式名称、金样结果和良率下限必须按原文执行",
+        "check": "打标内容、程式名称、金样、良率和数量平衡",
+        "stop": "金样失败、良率低于下限、错混批或数量不平衡",
+    },
+}
+
+
+def char_count(text):
+    return len(text or "")
+
+
+def expand_clause(sop, section_no, clause, long_step=False):
+    meta = PROCESS_EXPAND[sop["code"]]
+    core = clause.rstrip("。；; ")
+    extra = (
+        f"执行本条时，操作员先核对本工序要求的{meta['check']}，确认无误后再动手。"
+        f"{meta['focus']}。记录必须写原文数值和完整编号，不得改成口头简称或约数。"
+        f"做完后由本人在记录表勾选完成，涉及关键参数的还须第二人复核。"
+        f"若出现{meta['stop']}，立即停止当前步骤，隔离在制品并报告值班工程师，不得自行放宽标准后继续生产。"
+        f"本条未完成或记录不全时，不得进入下一小步骤。"
+    )
+    text = f"{core}。{extra}"
+    if not long_step:
+        return text
+    long_tail = (
+        f"本小步骤按“准备—执行—复核—记录—交接”连续做完，中途离开机台前必须把当前状态写在记录表上。"
+        f"准备阶段再次确认机台编号 {sop['machines']}、程式名称 {sop['recipes']}、文件编号 {sop['code']} 和版本 {sop['version']}，"
+        f"并核对本节标题对应的作业条件已经满足。执行阶段只按本节原文和参数表操作，禁止套用其他机台或其他文件的数值。"
+        f"复核阶段对照{meta['check']}逐项检查，发现一项不符就整步重做。记录阶段写清工单号、实测值、判定结果、操作员和复核人。"
+        f"交接阶段确认下一工序需要的标识、数量和放行签字齐全。上述任一环节缺失，本小步骤视为未完成。"
+        f"夜班、交接班和设备刚维修后的第一批，也按同样长度的核对动作执行，不得因为赶产量缩短描述中的任何检查。"
+        f"若现场条件与本节文字不一致，以受控原文为准，并通知工艺工程师评估后再决定是否继续。"
+    )
+    text = text + long_tail
+    while char_count(text) < 420:
+        text += "复核时把本节已完成动作再口述一遍，确认没有漏项。"
+    return text
+
+
+def enrich_sop(sop):
+    meta = PROCESS_EXPAND[sop["code"]]
+    sop["materials_intro"] = [
+        (
+            f"本节规定 {sop['code']} 上机前必须备齐的物料与工装。领用时核对文件编号、版本 {sop['version']}、"
+            f"机台编号和程式名称，缺一项不得开始第5章作业。"
+        ),
+        f"物料状态要能支撑后续二级步骤连续执行。{meta['focus']}。发现过期、破损或标识不清的物料，立即隔离并更换。",
+    ]
+    sop["safety_intro"] = [
+        f"本节安全要求覆盖 {sop['process']} 的全部二级步骤。未完成安全确认，不得开机、不得送料、不得下载程式。",
+        f"出现{meta['stop']}这类情况时，先保证人身和设备安全，再按第7章处置。安全条款与工艺条款同时生效。",
+    ]
+    sop["materials"] = [
+        expand_clause(sop, "4.1", item, long_step=(idx == 0))
+        for idx, item in enumerate(sop["materials"])
+    ]
+    sop["safety"] = [
+        expand_clause(sop, "4.2", item, long_step=(idx == 0))
+        for idx, item in enumerate(sop["safety"])
+    ]
+    for step in sop["steps"]:
+        step["summary"] = (
+            f"{step['summary'].rstrip('。')}。"
+            f"本二级标题下的正文要一次看完再操作，先读完作业说明，再按小步骤编号逐条执行。"
+            f"{meta['focus']}。本节做完并记录后，才能进入下一节。"
+        )
+        step["details"] = [
+            (
+                f"{step['title']}开始前，操作员站在机台正面，核对工单、流程卡和机台当前状态。"
+                f"确认适用机台为 {sop['machines']}，计划调用程式为 {sop['recipes']}。"
+                f"若机台正在生产其他产品，先完成清线和记录，不得直接覆盖当前程式。"
+            ),
+            (
+                f"{step['title']}执行过程中，把本节小步骤当作不可跳过的检查单。"
+                f"每做完一条，就在记录表对应栏填写实测值或“已完成”。"
+                f"需要参数的，按本节参数表或第6章汇总表原文填写；需要判定的，写合格或不合格及原因。"
+                f"本节结束后，值班工程师按{meta['check']}抽查，抽查不通过则退回本步骤重做。"
+            ),
+        ]
+        new_clauses = []
+        for idx, clause in enumerate(step["clauses"]):
+            # 每个二级步骤至少把第 1 条写成超过 400 字的长步骤，便于验证子块二次切分。
+            new_clauses.append(expand_clause(sop, step["no"], clause, long_step=(idx == 0)))
+        step["clauses"] = new_clauses
+    for section in sop.get("special_sections", []):
+        section["summary"] = (
+            f"{section['summary'].rstrip('。')}。"
+            f"本节是后续工序引用的放行依据，测量、复核和签字都要写进同一份记录。"
+        )
+        section["clauses"] = [
+            expand_clause(sop, section["no"], clause, long_step=(idx == 0))
+            for idx, clause in enumerate(section["clauses"])
+        ]
+    sop["revisions"] = list(sop["revisions"]) + [
+        ["2026v3", "2026-12-26", "加长二级标题下作业说明，部分小步骤超过400字", "工艺工程"],
+    ]
+    return sop
 
 
 def sop_docs():
@@ -1698,7 +1850,7 @@ def write_index(docs):
     lines = [
         "封装一厂 SOP 演示样本目录",
         "用途：SOP 智能问答系统知识库联调。参数为模拟值，禁止用于真实生产。",
-        "文档规则：一级标题为工序/章节，二级标题为步骤，条款编号为 x.x.x；含页眉页脚、版本号、机台编号、程式名称和工艺参数表。",
+        "文档规则：一级标题为工序/章节，二级标题为步骤，条款编号为 x.x.x；二级标题下含较长作业说明，部分小步骤超过400字；含页眉页脚、版本号、机台编号、程式名称和工艺参数表。",
         "",
         "序号\t文件编号\t文件名称\t版本\t格式\t文件名",
     ]
@@ -1711,7 +1863,7 @@ def write_index(docs):
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     TMP_DIR.mkdir(parents=True, exist_ok=True)
-    docs = sop_docs()
+    docs = [enrich_sop(sop) for sop in sop_docs()]
     if len(docs) != 10:
         raise SystemExit(f"expected 10 SOPs, got {len(docs)}")
 

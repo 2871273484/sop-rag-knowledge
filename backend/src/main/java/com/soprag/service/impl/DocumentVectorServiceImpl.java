@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.File;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -54,6 +55,23 @@ public class DocumentVectorServiceImpl implements DocumentVectorService {
         if (parsed.getId() == null) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "解析结果保存失败");
         }
+        vectorize(parsed.getId());
+        return documentService.getParsedDocument(parsed.getId());
+    }
+
+    @Override
+    public ParsedDocumentVO ingestFile(File file, String originalName, User loginUser) {
+        ParsedDocumentVO parsed = documentService.parseAndSaveFile(file, originalName, loginUser);
+        if (parsed.getId() == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "解析结果保存失败");
+        }
+        vectorize(parsed.getId());
+        return documentService.getParsedDocument(parsed.getId());
+    }
+
+    @Override
+    public ParsedDocumentVO replaceAndVectorize(long documentId, File file, String originalName, User loginUser) {
+        ParsedDocumentVO parsed = documentService.replaceFromFile(documentId, file, originalName, loginUser);
         vectorize(parsed.getId());
         return documentService.getParsedDocument(parsed.getId());
     }
@@ -105,15 +123,16 @@ public class DocumentVectorServiceImpl implements DocumentVectorService {
         int childCount = 0;
         int childCursor = 0;
         String metadata = writeMetadata(parsed);
+        String version = parsed.getMetadata() == null ? null : parsed.getMetadata().get("version");
         for (int i = 0; i < drafts.size(); i++) {
             ChunkDraft draft = drafts.get(i);
             if (draft.isParent()) {
-                Long parentId = insertChunk(documentId, null, true, draft, metadata, null);
+                Long parentId = insertChunk(documentId, null, true, draft, metadata, version, null);
                 parentIds.put(i, parentId);
                 parentCount++;
             } else {
                 Long parentId = parentIds.get(draft.getParentIndex());
-                insertChunk(documentId, parentId, false, draft, metadata, embeddings.get(childCursor++));
+                insertChunk(documentId, parentId, false, draft, metadata, version, embeddings.get(childCursor++));
                 childCount++;
             }
         }
@@ -130,13 +149,13 @@ public class DocumentVectorServiceImpl implements DocumentVectorService {
         return results;
     }
 
-    private Long insertChunk(Long documentId, Long parentId, boolean parent, ChunkDraft draft, String metadata, DualEmbedding embedding) {
+    private Long insertChunk(Long documentId, Long parentId, boolean parent, ChunkDraft draft, String metadata, String version, DualEmbedding embedding) {
         if (embedding == null) {
             return jdbcTemplate.queryForObject(
                     """
                             INSERT INTO document_chunk
-                            ("documentId", "parentId", "isParent", "chunkIndex", content, "sectionNo", "pageNo", metadata)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            ("documentId", "parentId", "isParent", "chunkIndex", content, "sectionNo", "pageNo", metadata, version)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                             RETURNING id
                             """,
                     Long.class,
@@ -147,14 +166,15 @@ public class DocumentVectorServiceImpl implements DocumentVectorService {
                     draft.getContent(),
                     draft.getSectionNo(),
                     draft.getPageNo(),
-                    metadata
+                    metadata,
+                    version
             );
         }
         return jdbcTemplate.queryForObject(
                 """
                         INSERT INTO document_chunk
-                        ("documentId", "parentId", "isParent", "chunkIndex", content, "sectionNo", "pageNo", metadata, embedding, "sparseEmbedding")
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS vector), CAST(? AS jsonb))
+                        ("documentId", "parentId", "isParent", "chunkIndex", content, "sectionNo", "pageNo", metadata, version, embedding, "sparseEmbedding")
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS vector), CAST(? AS jsonb))
                         RETURNING id
                         """,
                 Long.class,
@@ -166,6 +186,7 @@ public class DocumentVectorServiceImpl implements DocumentVectorService {
                 draft.getSectionNo(),
                 draft.getPageNo(),
                 metadata,
+                version,
                 toDenseLiteral(embedding.getDense()),
                 writeJson(embedding.getSparse())
         );

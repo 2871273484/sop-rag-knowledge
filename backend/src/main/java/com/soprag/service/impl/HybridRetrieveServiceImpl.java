@@ -38,6 +38,7 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
             WHERE c."isDelete" = 0
               AND c."isParent" = 0
               AND d."isDelete" = 0
+              AND d."vectorStatus" = 'ready'
             """;
 
     @Resource
@@ -114,6 +115,7 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
                   AND c."isParent" = 0
                   AND c.embedding IS NOT NULL
                   AND d."isDelete" = 0
+                  AND d."vectorStatus" = 'ready'
                   AND 1 - (c.embedding <=> CAST(? AS vector)) >= ?
                 ORDER BY c.embedding <=> CAST(? AS vector)
                 LIMIT ?

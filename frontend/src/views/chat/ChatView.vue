@@ -127,7 +127,8 @@ function sourceTitle(hit) {
 
 function sourceLabel(hit) {
   const section = hit.sectionNo ? ` §${hit.sectionNo}` : ''
-  return `[${hit.index}] ${hit.documentCode || '未编号'}${section}`
+  const version = hit.version ? ` ${hit.version}` : ''
+  return `[${hit.index}] ${hit.documentCode || '未编号'}${version}${section}`
 }
 </script>
 
@@ -239,8 +240,8 @@ function sourceLabel(hit) {
     >
       <template v-if="sourceHit">
         <p class="source-meta">
+          来源 {{ sourceHit.documentCode || '未编号' }}-{{ sourceHit.version || '未知版本' }} ·
           {{ sourceHit.documentTitle || sourceHit.fileName }} ·
-          版本 {{ sourceHit.version || '—' }} ·
           页 {{ sourceHit.pageNo || '—' }}
         </p>
         <h4>命中子块</h4>

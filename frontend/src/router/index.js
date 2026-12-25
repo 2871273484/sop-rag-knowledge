@@ -61,6 +61,11 @@ const router = createRouter({
           meta: { title: '文档解析', admin: true },
         },
         {
+          path: 'document/update',
+          component: () => import('../views/document/DocumentUpdateView.vue'),
+          meta: { title: '文档更新', admin: true },
+        },
+        {
           path: 'document/:id',
           component: () => import('../views/document/DocumentDetailView.vue'),
           meta: { title: '文档详情', admin: true },
