@@ -83,9 +83,12 @@ CREATE TABLE IF NOT EXISTS faq (
     answer TEXT NOT NULL,
     embedding vector(1024),
     "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "isDelete" SMALLINT NOT NULL DEFAULT 0,
     CONSTRAINT uni_faq_code UNIQUE (code)
 );
+
+ALTER TABLE faq ADD COLUMN IF NOT EXISTS "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 CREATE INDEX IF NOT EXISTS idx_faq_embedding ON faq USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
 

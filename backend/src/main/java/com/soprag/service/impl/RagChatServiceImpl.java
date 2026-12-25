@@ -11,12 +11,12 @@ import com.soprag.rag.ChatMemoryService;
 import com.soprag.rag.CitationSupport;
 import com.soprag.rag.EvalResult;
 import com.soprag.rag.FaqHit;
+import com.soprag.rag.FaqTools;
 import com.soprag.rag.RagJudgeService;
 import com.soprag.rag.RagLlmClient;
 import com.soprag.rag.RagToolContext;
 import com.soprag.rag.RagTools;
 import com.soprag.rag.RewriteResult;
-import com.soprag.service.FaqService;
 import com.soprag.service.RagChatService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -36,7 +36,7 @@ public class RagChatServiceImpl implements RagChatService {
     private final ExecutorService streamExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Resource
-    private FaqService faqService;
+    private FaqTools faqTools;
 
     @Resource
     private RagJudgeService ragJudgeService;
@@ -92,9 +92,10 @@ public class RagChatServiceImpl implements RagChatService {
         answer.setSessionId(sid);
         answer.setQuestion(normalized);
 
-        FaqHit faqHit = faqService.findBest(normalized);
+        FaqHit faqHit = faqTools.match(normalized);
         if (faqHit != null) {
-            addStep(answer, emitter, "faq", "FAQ 前置命中", faqHit.getCode() + "，相似度 " + round(faqHit.getScore()));
+            addStep(answer, emitter, "faq", "FAQ 前置命中",
+                    faqHit.getCode() + "，相似度 " + round(faqHit.getScore()) + "，直出标准答案，不走大模型");
             answer.setRoute("faq");
             answer.setFaqCode(faqHit.getCode());
             answer.setFaqScore(faqHit.getScore());

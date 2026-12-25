@@ -51,6 +51,11 @@ const router = createRouter({
           meta: { title: 'SOP 问答' },
         },
         {
+          path: 'faq',
+          component: () => import('../views/faq/FaqManageView.vue'),
+          meta: { title: 'FAQ 管理', admin: true },
+        },
+        {
           path: 'document',
           component: () => import('../views/document/DocumentListView.vue'),
           meta: { title: '文档列表', admin: true },

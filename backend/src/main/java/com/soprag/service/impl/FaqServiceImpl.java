@@ -1,52 +1,42 @@
 package com.soprag.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.soprag.common.ErrorCode;
 import com.soprag.config.RagProperties;
 import com.soprag.embed.BgeM3Client;
 import com.soprag.embed.DualEmbedding;
 import com.soprag.embed.VectorLiterals;
+import com.soprag.exception.BusinessException;
+import com.soprag.mapper.FaqMapper;
+import com.soprag.model.dto.faq.FaqAddRequest;
+import com.soprag.model.dto.faq.FaqQueryRequest;
+import com.soprag.model.dto.faq.FaqUpdateRequest;
+import com.soprag.model.entity.Faq;
+import com.soprag.model.vo.FaqVO;
 import com.soprag.rag.FaqHit;
+import com.soprag.rag.FaqSeedCatalog;
 import com.soprag.service.FaqService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 
 @Slf4j
 @Service
 public class FaqServiceImpl implements FaqService {
 
-    private static final List<FaqSeed> SEEDS = List.of(
-            new FaqSeed(
-                    "FAQ-RC-001",
-                    "如何建立程式",
-                    "按 SOP-RC-001 执行：先核对工单上的产品型号、封装形式、机台编号和计划程式名称。程式名称命名规则为工序代码-机台编号-产品族-版本，例如键合 WB-WB08-QFN48-V3。新建时选择“新建”，不得覆盖正在生产的程式。建立完成后状态为待审核，未审核程式不得下载到生产模式。"
-            ),
-            new FaqSeed(
-                    "FAQ-RC-002",
-                    "参数怎么设置",
-                    "参数怎么设置，以对应工序 SOP 的参数表为唯一依据。先设置安全相关参数，再设置工艺参数。温度、压力、时间、功率必须带单位录入。参数值按原文录入，例如键合工序焊接温度标准值为 260±5℃，不得写成“大约 260℃”。每录入一组参数，由第二人按参数卡复核。"
-            ),
-            new FaqSeed(
-                    "FAQ-RC-003",
-                    "参数设置注意事项",
-                    "参数设置注意事项用于防止错机台、错单位、错版本和未审核下载。禁止凭经验把温度上调或下调。注意区分标准值、上限值和下限值。机台编号、程式名称属于精确标识，复制粘贴后必须再目视核对一遍。发现参数卡、SOP 原文和机台当前值三者不一致时，立即停机并报告值班工程师。"
-            ),
-            new FaqSeed(
-                    "FAQ-RC-004",
-                    "程式建立规则",
-                    "程式建立按“核对工单—命名程式—录入参数—审核下载—首件放行”执行。程式名称必须完整填写，机台编号必须原样录入。复制程式只允许从同机台、同产品族的已批准程式复制。审核通过后由值班工程师执行下载，并完成 3 颗首件确认后才能量产。"
-            ),
-            new FaqSeed(
-                    "FAQ-WB-001",
-                    "焊接温度设多少",
-                    "焊接温度按 SOP-WB-003 原文执行。WB-08 机台焊接温度标准值为 260±5℃，实测必须落在 255℃ 至 265℃。WB-12 机台焊接温度标准值为 255±5℃，上限值为 260℃，不得套用 WB-08 的 260±5℃。禁止把焊接温度写成“大约 260℃”。"
-            )
-    );
-
     @Resource
     private JdbcTemplate jdbcTemplate;
+
+    @Resource
+    private FaqMapper faqMapper;
 
     @Resource
     private BgeM3Client bgeM3Client;
@@ -56,7 +46,7 @@ public class FaqServiceImpl implements FaqService {
 
     @Override
     public void ensureReady() {
-        for (FaqSeed seed : SEEDS) {
+        for (FaqSeedCatalog.FaqSeed seed : FaqSeedCatalog.seeds()) {
             jdbcTemplate.update(
                     """
                             INSERT INTO faq (code, question, answer)
@@ -68,34 +58,24 @@ public class FaqServiceImpl implements FaqService {
                     seed.answer()
             );
         }
-        if (!bgeM3Client.available()) {
-            return;
-        }
-        List<FaqRow> pending = jdbcTemplate.query(
-                "SELECT id, question FROM faq WHERE \"isDelete\" = 0 AND embedding IS NULL",
-                (rs, rowNum) -> new FaqRow(rs.getLong("id"), rs.getString("question"))
-        );
-        if (pending.isEmpty()) {
-            return;
-        }
-        List<DualEmbedding> embeddings = bgeM3Client.embed(pending.stream().map(FaqRow::question).toList());
-        for (int i = 0; i < pending.size(); i++) {
-            jdbcTemplate.update(
-                    "UPDATE faq SET embedding = CAST(? AS vector) WHERE id = ?",
-                    VectorLiterals.toDenseLiteral(embeddings.get(i).getDense()),
-                    pending.get(i).id()
-            );
-        }
-        log.info("FAQ embeddings ready, count={}", pending.size());
+        embedPending();
     }
 
     @Override
     public FaqHit findBest(String question) {
         ensureReady();
+        String normalized = normalize(question);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        FaqHit exact = findExact(normalized);
+        if (exact != null) {
+            return exact;
+        }
         if (!bgeM3Client.available()) {
             return null;
         }
-        DualEmbedding embedding = bgeM3Client.embed(List.of(question)).getFirst();
+        DualEmbedding embedding = bgeM3Client.embed(List.of(question.trim())).getFirst();
         String literal = VectorLiterals.toDenseLiteral(embedding.getDense());
         List<FaqHit> hits = jdbcTemplate.query(
                 """
@@ -122,13 +102,187 @@ public class FaqServiceImpl implements FaqService {
             return null;
         }
         FaqHit best = hits.getFirst();
+        log.info("FAQ 最高相似度: code={}, score={}, question={}", best.getCode(), best.getScore(), best.getQuestion());
         if (best.getScore() < ragProperties.getFaqThreshold()) {
             return null;
         }
         return best;
     }
 
-    private record FaqSeed(String code, String question, String answer) {
+    @Override
+    public Page<FaqVO> listByPage(FaqQueryRequest request) {
+        int current = request == null ? 1 : Math.max(request.getCurrent(), 1);
+        int pageSize = request == null ? 10 : Math.min(Math.max(request.getPageSize(), 1), 50);
+        String keyword = request == null ? null : StringUtils.trimToNull(request.getKeyword());
+        LambdaQueryWrapper<Faq> wrapper = new LambdaQueryWrapper<Faq>()
+                .and(keyword != null, w -> w.like(Faq::getCode, keyword)
+                        .or()
+                        .like(Faq::getQuestion, keyword)
+                        .or()
+                        .like(Faq::getAnswer, keyword))
+                .orderByDesc(Faq::getUpdateTime)
+                .orderByDesc(Faq::getId);
+        Page<Faq> page = faqMapper.selectPage(new Page<>(current, pageSize), wrapper);
+        Page<FaqVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        result.setRecords(page.getRecords().stream().map(this::toVO).toList());
+        return result;
+    }
+
+    @Override
+    public long addFaq(FaqAddRequest request) {
+        if (request == null || StringUtils.isAnyBlank(request.getQuestion(), request.getAnswer())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请填写问题和答案");
+        }
+        String code = StringUtils.trimToNull(request.getCode());
+        if (code == null) {
+            code = "FAQ-M-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
+        }
+        if (existsCode(code, null)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "FAQ 编号已存在");
+        }
+        Date now = new Date();
+        Faq faq = new Faq();
+        faq.setCode(code);
+        faq.setQuestion(request.getQuestion().trim());
+        faq.setAnswer(request.getAnswer().trim());
+        faq.setCreateTime(now);
+        faq.setUpdateTime(now);
+        faq.setIsDelete(0);
+        faqMapper.insert(faq);
+        embedOne(faq.getId(), faq.getQuestion());
+        return faq.getId();
+    }
+
+    @Override
+    public boolean updateFaq(FaqUpdateRequest request) {
+        if (request == null || request.getId() == null || request.getId() <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请选择要修改的 FAQ");
+        }
+        if (StringUtils.isAnyBlank(request.getQuestion(), request.getAnswer())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请填写问题和答案");
+        }
+        Faq faq = faqMapper.selectById(request.getId());
+        if (faq == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "FAQ 不存在");
+        }
+        String code = StringUtils.trimToNull(request.getCode());
+        if (code == null) {
+            code = faq.getCode();
+        }
+        if (existsCode(code, faq.getId())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "FAQ 编号已存在");
+        }
+        boolean questionChanged = !faq.getQuestion().equals(request.getQuestion().trim());
+        faq.setCode(code);
+        faq.setQuestion(request.getQuestion().trim());
+        faq.setAnswer(request.getAnswer().trim());
+        faq.setUpdateTime(new Date());
+        faqMapper.updateById(faq);
+        if (questionChanged) {
+            jdbcTemplate.update("UPDATE faq SET embedding = NULL WHERE id = ?", faq.getId());
+            embedOne(faq.getId(), faq.getQuestion());
+        }
+        return true;
+    }
+
+    @Override
+    public boolean deleteFaq(long id) {
+        if (id <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请选择要删除的 FAQ");
+        }
+        Faq faq = faqMapper.selectById(id);
+        if (faq == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "FAQ 不存在");
+        }
+        return faqMapper.deleteById(id) > 0;
+    }
+
+    private FaqHit findExact(String normalizedQuestion) {
+        List<Faq> rows = faqMapper.selectList(new LambdaQueryWrapper<Faq>().orderByAsc(Faq::getId));
+        for (Faq row : rows) {
+            if (normalizedQuestion.equals(normalize(row.getQuestion()))) {
+                FaqHit hit = new FaqHit();
+                hit.setId(row.getId());
+                hit.setCode(row.getCode());
+                hit.setQuestion(row.getQuestion());
+                hit.setAnswer(row.getAnswer());
+                hit.setScore(1.0);
+                return hit;
+            }
+        }
+        return null;
+    }
+
+    private void embedPending() {
+        if (!bgeM3Client.available()) {
+            return;
+        }
+        List<FaqRow> pending = jdbcTemplate.query(
+                "SELECT id, question FROM faq WHERE \"isDelete\" = 0 AND embedding IS NULL",
+                (rs, rowNum) -> new FaqRow(rs.getLong("id"), rs.getString("question"))
+        );
+        if (pending.isEmpty()) {
+            return;
+        }
+        List<DualEmbedding> embeddings = bgeM3Client.embed(pending.stream().map(FaqRow::question).toList());
+        for (int i = 0; i < pending.size(); i++) {
+            jdbcTemplate.update(
+                    "UPDATE faq SET embedding = CAST(? AS vector) WHERE id = ?",
+                    VectorLiterals.toDenseLiteral(embeddings.get(i).getDense()),
+                    pending.get(i).id()
+            );
+        }
+        log.info("FAQ embeddings ready, count={}", pending.size());
+    }
+
+    private void embedOne(Long id, String question) {
+        if (id == null || !bgeM3Client.available()) {
+            return;
+        }
+        DualEmbedding embedding = bgeM3Client.embed(List.of(question)).getFirst();
+        jdbcTemplate.update(
+                "UPDATE faq SET embedding = CAST(? AS vector) WHERE id = ?",
+                VectorLiterals.toDenseLiteral(embedding.getDense()),
+                id
+        );
+    }
+
+    private boolean existsCode(String code, Long excludeId) {
+        LambdaQueryWrapper<Faq> wrapper = new LambdaQueryWrapper<Faq>().eq(Faq::getCode, code);
+        if (excludeId != null) {
+            wrapper.ne(Faq::getId, excludeId);
+        }
+        return faqMapper.selectCount(wrapper) > 0;
+    }
+
+    private FaqVO toVO(Faq faq) {
+        FaqVO vo = new FaqVO();
+        vo.setId(faq.getId());
+        vo.setCode(faq.getCode());
+        vo.setQuestion(faq.getQuestion());
+        vo.setAnswer(faq.getAnswer());
+        vo.setCreateTime(faq.getCreateTime());
+        vo.setUpdateTime(faq.getUpdateTime());
+        Boolean embedded = jdbcTemplate.query(
+                "SELECT embedding IS NOT NULL FROM faq WHERE id = ?",
+                rs -> rs.next() && rs.getBoolean(1),
+                faq.getId()
+        );
+        vo.setEmbedded(Boolean.TRUE.equals(embedded));
+        return vo;
+    }
+
+    private String normalize(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.trim()
+                .replace("？", "")
+                .replace("?", "")
+                .replace("。", "")
+                .replace(".", "")
+                .replace(" ", "")
+                .toLowerCase(Locale.ROOT);
     }
 
     private record FaqRow(long id, String question) {
