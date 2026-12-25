@@ -75,3 +75,16 @@ CREATE TABLE IF NOT EXISTS document_chunk (
 CREATE INDEX IF NOT EXISTS idx_document_chunk_document_id ON document_chunk ("documentId");
 CREATE INDEX IF NOT EXISTS idx_document_chunk_parent_id ON document_chunk ("parentId");
 CREATE INDEX IF NOT EXISTS idx_document_chunk_embedding ON document_chunk USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS faq (
+    id BIGSERIAL PRIMARY KEY,
+    code VARCHAR(64) NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    embedding vector(1024),
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0,
+    CONSTRAINT uni_faq_code UNIQUE (code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_faq_embedding ON faq USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;

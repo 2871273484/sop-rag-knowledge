@@ -41,6 +41,16 @@ const router = createRouter({
           meta: { title: '个人中心' },
         },
         {
+          path: 'retrieve',
+          component: () => import('../views/retrieve/RetrieveView.vue'),
+          meta: { title: '混合检索' },
+        },
+        {
+          path: 'chat',
+          component: () => import('../views/chat/ChatView.vue'),
+          meta: { title: 'SOP 问答' },
+        },
+        {
           path: 'document',
           component: () => import('../views/document/DocumentListView.vue'),
           meta: { title: '文档列表', admin: true },

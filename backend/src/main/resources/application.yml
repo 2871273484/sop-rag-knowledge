@@ -90,6 +90,21 @@ sop:
     parent-max-tokens: 800
     child-max-tokens: 400
     child-overlap-tokens: 50
+  retrieve:
+    dense-top-k: 20
+    dense-min-score: 0.5
+    sparse-top-k: 20
+    rrf-k: 60
+    rerank-candidates: 20
+    final-top-k: 5
+    rerank-timeout-seconds: 60
+  rag:
+    faq-threshold: 0.95
+    rewrite-max: 2
+    eval-min-relevant: 3
+    rerank-related-score: 0.25
+    memory-window: 10
+    memory-ttl-seconds: 1800
 
 management:
   endpoints:

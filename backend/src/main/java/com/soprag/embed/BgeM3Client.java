@@ -47,6 +47,43 @@ public class BgeM3Client {
         }
     }
 
+    public List<Double> rerank(String query, List<String> passages, int timeoutSeconds) {
+        if (passages == null || passages.isEmpty()) {
+            return List.of();
+        }
+        if (!available()) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "BGE-M3 服务未启动，请先运行本地 8081 编码服务");
+        }
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("query", query);
+            payload.put("passages", passages);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(trimSlash(embedProperties.getUrl()) + "/rerank"))
+                    .timeout(Duration.ofSeconds(Math.max(timeoutSeconds, 30)))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "Reranker 精排失败");
+            }
+            JsonNode scores = objectMapper.readTree(response.body()).path("scores");
+            if (!scores.isArray() || scores.size() != passages.size()) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "Reranker 返回数量不匹配");
+            }
+            List<Double> result = new ArrayList<>();
+            for (JsonNode item : scores) {
+                result.add(item.asDouble());
+            }
+            return result;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "Reranker 精排失败");
+        }
+    }
+
     public List<DualEmbedding> embed(List<String> texts) {
         if (texts == null || texts.isEmpty()) {
             return List.of();

@@ -1,6 +1,6 @@
 # SOP 智能问答系统
 
-当前完成初始化：后端用户中心，前端先复用 usercenter。SOP RAG 业务还没做。
+封装一厂 SOP 知识库：上传 Word/PDF 后解析、父子切块，写入 BGE-M3 稠密和稀疏向量。提问走 FAQ 前置，未命中再做双向量混合检索、RRF、Reranker 精排，然后评估、改写和生成。
 
 - `backend`：Spring Boot 3.5.16 + Java 21
 - `frontend`：Vue 3 + Vite
@@ -23,6 +23,20 @@ docker compose up -d
 ```
 
 先确认 Postgres 和 Redis 已启动，再启动后端。
+
+## 本地模型
+
+BGE-M3 和 bge-reranker-v2-m3 跑在本机 8081，不进 Docker。
+
+```bash
+# Git Bash
+export HF_ENDPOINT="https://hf-mirror.com"
+export HF_HOME="/d/Project/sop-rag-knowledge/.cache/huggingface"
+export HUGGINGFACE_HUB_CACHE="/d/Project/sop-rag-knowledge/.cache/huggingface"
+"D:/Project/sop-rag-knowledge/.venv-bge/Scripts/python.exe" scripts/bge_m3_server.py
+```
+
+精排默认走 CPU，避免和 BGE-M3 抢 6GB 显存。
 
 ## 启动
 
@@ -55,4 +69,4 @@ npm run dev
 
 开发地址默认 `http://localhost:5173`。5173 被占用时，Vite 会改用下一个端口。
 
-本地模型服务未启动时，聊天和向量能力保持关闭，不影响用户中心启动。
+本地大模型未启动时，FAQ 和检索仍可用；评估改走精排分数，回答回退为 SOP 原文摘录。
