@@ -125,11 +125,17 @@ async function handleAsk() {
         },
         onError(err) {
           message.error(err || '问答失败')
+          if (!answer.value) {
+            question.value = text
+          }
         },
       },
     )
   } catch (error) {
     message.error(error.message || '问答失败')
+    if (!answer.value) {
+      question.value = text
+    }
   } finally {
     loading.value = false
     pendingQuestion.value = ''

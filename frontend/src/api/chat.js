@@ -10,6 +10,11 @@ export async function streamChat({ question, sessionId }, handlers = {}) {
   if (!response.ok) {
     throw new Error('问答请求失败')
   }
+  const contentType = response.headers.get('content-type') || ''
+  if (contentType.includes('application/json')) {
+    const body = await response.json()
+    throw new Error(body?.message || '问答失败')
+  }
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
@@ -59,5 +64,7 @@ function dispatchSse(block, handlers) {
   else if (event === 'token') handlers.onToken?.(typeof data === 'string' ? data : String(data))
   else if (event === 'cite') handlers.onCite?.(data)
   else if (event === 'done') handlers.onDone?.(data)
-  else if (event === 'error') handlers.onError?.(typeof data === 'string' ? data : data?.message || '问答失败')
+  else if (event === 'error' || event === 'business-error') {
+    handlers.onError?.(typeof data === 'string' ? data : data?.message || '问答失败')
+  }
 }

@@ -1,6 +1,7 @@
 package com.soprag.controller;
 
 import com.soprag.annotation.AuthCheck;
+import com.soprag.annotation.RateLimit;
 import com.soprag.common.BaseResponse;
 import com.soprag.common.ErrorCode;
 import com.soprag.common.ResultUtils;
@@ -42,6 +43,7 @@ public class ChatController {
 
     @PostMapping("/ask")
     @AuthCheck
+    @RateLimit(rate = 10, rateInterval = 60)
     public BaseResponse<ChatAnswerVO> ask(@RequestBody ChatAskRequest request, HttpServletRequest httpRequest) {
         if (request == null || StringUtils.isBlank(request.getQuestion())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请输入问题");
@@ -52,6 +54,7 @@ public class ChatController {
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @AuthCheck
+    @RateLimit(rate = 10, rateInterval = 60)
     public SseEmitter stream(@RequestBody ChatAskRequest request, HttpServletRequest httpRequest) {
         if (request == null || StringUtils.isBlank(request.getQuestion())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请输入问题");
