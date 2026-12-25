@@ -29,7 +29,21 @@ RERANK_NAME = os.environ.get(
     "BGE_RERANK_MODEL",
     _LOCAL_RERANK or "BAAI/bge-reranker-v2-m3",
 )
-RERANK_DEVICE = os.environ.get("BGE_RERANK_DEVICE", "cpu")
+def _cuda_available() -> bool:
+    try:
+        import torch
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+RERANK_DEVICE = os.environ.get("BGE_RERANK_DEVICE", "cuda" if _cuda_available() else "cpu")
+RERANK_FP16 = os.environ.get(
+    "BGE_RERANK_FP16",
+    "1" if RERANK_DEVICE.startswith("cuda") else "0",
+).strip().lower() not in {"0", "false", "no"}
+if RERANK_DEVICE == "cpu":
+    RERANK_FP16 = False
 HOST = os.environ.get("BGE_M3_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BGE_M3_PORT", "8081"))
 
@@ -85,7 +99,7 @@ def get_reranker():
 
         _reranker = FlagReranker(
             RERANK_NAME,
-            use_fp16=False,
+            use_fp16=RERANK_FP16,
             devices=RERANK_DEVICE,
             normalize=True,
         )
@@ -114,6 +128,7 @@ def health():
         "loaded": _model is not None,
         "rerankerLoaded": _reranker is not None,
         "rerankDevice": RERANK_DEVICE,
+        "rerankFp16": RERANK_FP16,
     }
 
 

@@ -36,7 +36,7 @@ export HUGGINGFACE_HUB_CACHE="/d/Project/sop-rag-knowledge/.cache/huggingface"
 "D:/Project/sop-rag-knowledge/.venv-bge/Scripts/python.exe" scripts/bge_m3_server.py
 ```
 
-精排默认走 CPU，避免和 BGE-M3 抢 6GB 显存。
+精排默认上 GPU，并用 fp16 加载，避免 6GB 显存被 fp32 权重占满。没有 CUDA 时回退 CPU。
 
 ## 启动
 
@@ -72,3 +72,5 @@ npm run dev
 对话模型走 DeepSeek 官方接口，模型名 `deepseek-flash`。密钥和地址写在本地 `application-dev.yml`，不要提交。评估、改写、生成都用这个模型，并关闭 thinking，方便结构化输出和 SSE。
 
 FAQ 未命中后，ChatClient 会挂上检索、评估、改写三个 `@Tool`，由模型按需调用。后端仍卡住三条约束：Top5 至少 3 条相关才通过，改写最多 2 轮，答案引用必须能对上本次召回片段。大模型不可用时，FAQ 和检索仍可用；评估改走精排分数，至少 3 条相关才通过。回答回退为 SOP 原文摘录。评估不通过会改写重试，最多 2 轮，仍不足则拒答并返回已获取摘要。
+
+对话记忆用 Spring AI 的 `MessageWindowChatMemory`，按消息条数保留最近 10 轮。活跃窗口放 Redis，TTL 30 分钟，超时未操作就清掉。完整问答异步写入 PostgreSQL，页面可以按会话查历史。追问会先结合最近对话补全指代，再检索。

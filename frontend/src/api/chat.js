@@ -1,3 +1,5 @@
+import request from '../utils/request'
+
 export async function streamChat({ question, sessionId }, handlers = {}) {
   const response = await fetch('/api/chat/stream', {
     method: 'POST',
@@ -24,6 +26,14 @@ export async function streamChat({ question, sessionId }, handlers = {}) {
   if (buffer.trim()) {
     dispatchSse(buffer, handlers)
   }
+}
+
+export function listChatSessions(limit = 20) {
+  return request.get('/chat/sessions', { params: { limit } })
+}
+
+export function loadChatHistory(sessionId) {
+  return request.get('/chat/history', { params: { sessionId } })
 }
 
 function dispatchSse(block, handlers) {

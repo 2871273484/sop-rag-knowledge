@@ -1,13 +1,18 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { streamChat } from '../../api/chat'
+import { listChatSessions, loadChatHistory, streamChat } from '../../api/chat'
 import PageHead from '../../components/PageHead.vue'
+import { formatTime } from '../../utils/format'
+
+const SESSION_KEY = 'sop-rag-chat-session'
 
 const question = ref('')
 const sessionId = ref('')
 const loading = ref(false)
 const answer = ref('')
+const pendingQuestion = ref('')
+const turns = ref([])
 const steps = ref([])
 const citations = ref([])
 const evalItems = ref([])
@@ -17,6 +22,8 @@ const refused = ref(false)
 const sourceOpen = ref(false)
 const sourceHit = ref(null)
 const detailOpen = ref(false)
+const historyOpen = ref(false)
+const sessions = ref([])
 const listRef = ref()
 
 const currentStep = computed(() => steps.value[steps.value.length - 1] || null)
@@ -28,6 +35,26 @@ const sourceActions = computed(() => {
 })
 const hasDetails = computed(() => steps.value.length || evalItems.value.length || citations.value.length)
 const answerParts = computed(() => splitAnswer(answer.value))
+const pastTurns = computed(() => {
+  if (!answer.value || !turns.value.length) {
+    return turns.value
+  }
+  const last = turns.value[turns.value.length - 1]
+  if (last?.role === 'assistant' && last.content === answer.value) {
+    return turns.value.slice(0, -1)
+  }
+  return turns.value
+})
+
+function onAskKeydown(event) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) {
+    return
+  }
+  event.preventDefault()
+  if (!loading.value) {
+    handleAsk()
+  }
+}
 
 async function handleAsk() {
   const text = question.value.trim()
@@ -36,6 +63,8 @@ async function handleAsk() {
     return
   }
   loading.value = true
+  pendingQuestion.value = text
+  question.value = ''
   answer.value = ''
   steps.value = []
   citations.value = []
@@ -59,6 +88,7 @@ async function handleAsk() {
         },
         onDone(payload) {
           sessionId.value = payload.sessionId || sessionId.value
+          persistSession()
           route.value = payload.route || ''
           refused.value = Boolean(payload.refused)
           citations.value = payload.citations || citations.value
@@ -67,6 +97,11 @@ async function handleAsk() {
           if (!answer.value) {
             answer.value = payload.answer || ''
           }
+          turns.value = [
+            ...turns.value,
+            { role: 'user', content: text },
+            { role: 'assistant', content: answer.value, route: route.value },
+          ]
         },
         onError(err) {
           message.error(err || '问答失败')
@@ -77,10 +112,87 @@ async function handleAsk() {
     message.error(error.message || '问答失败')
   } finally {
     loading.value = false
+    pendingQuestion.value = ''
     await nextTick()
-    listRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+    listRef.value?.scrollTo({ top: listRef.value.scrollHeight, behavior: 'smooth' })
   }
 }
+
+function persistSession() {
+  if (sessionId.value) {
+    sessionStorage.setItem(SESSION_KEY, sessionId.value)
+  } else {
+    sessionStorage.removeItem(SESSION_KEY)
+  }
+}
+
+function resetLiveAnswer() {
+  answer.value = ''
+  pendingQuestion.value = ''
+  steps.value = []
+  citations.value = []
+  evalItems.value = []
+  citationWarning.value = ''
+  route.value = ''
+  refused.value = false
+}
+
+function startNewChat() {
+  sessionId.value = ''
+  persistSession()
+  turns.value = []
+  resetLiveAnswer()
+  question.value = ''
+}
+
+async function restoreSession(id) {
+  if (!id) return
+  try {
+    const history = await loadChatHistory(id)
+    const messages = history?.messages || []
+    if (!messages.length) {
+      sessionStorage.removeItem(SESSION_KEY)
+      return
+    }
+    sessionId.value = history.sessionId || id
+    persistSession()
+    turns.value = messages.map((item) => ({
+      role: item.role,
+      content: item.content,
+      route: item.route,
+    }))
+    const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant')
+    if (lastAssistant) {
+      answer.value = lastAssistant.content || ''
+      route.value = lastAssistant.route || ''
+      refused.value = lastAssistant.route === 'refuse'
+    }
+  } catch {
+    sessionStorage.removeItem(SESSION_KEY)
+  }
+}
+
+async function openHistory() {
+  historyOpen.value = true
+  try {
+    sessions.value = (await listChatSessions(20)) || []
+  } catch {
+    sessions.value = []
+  }
+}
+
+async function openSession(item) {
+  historyOpen.value = false
+  resetLiveAnswer()
+  await restoreSession(item.sessionId)
+}
+
+onMounted(async () => {
+  const saved = sessionStorage.getItem(SESSION_KEY)
+  if (saved) {
+    await restoreSession(saved)
+  }
+})
 
 function splitAnswer(text) {
   if (!text) return []
@@ -137,19 +249,35 @@ function sourceLabel(hit) {
     <PageHead
       kicker="问答"
       title="SOP 问答"
-      note="先看答案。需要核对时点引用编号或下方溯源；检索过程放在详情里。"
-    />
+      note="同一会话会记住最近 10 轮。追问上一个参数或章节时，直接接着问。"
+    >
+      <a-space>
+        <a-button @click="openHistory">历史会话</a-button>
+        <a-button @click="startNewChat">新开一轮</a-button>
+      </a-space>
+    </PageHead>
 
     <div class="ask-bar">
       <a-textarea
         v-model:value="question"
         :rows="3"
-        placeholder="例如：如何建立程式、焊接温度设多少、那个胶水怎么涂"
+        placeholder="例如：如何建立程式、焊接温度设多少、那个胶水怎么涂。Enter 发送，Shift+Enter 换行"
+        @keydown="onAskKeydown"
       />
       <a-button type="primary" :loading="loading" @click="handleAsk">提问</a-button>
     </div>
 
     <div ref="listRef" class="chat-panel">
+      <div v-for="(turn, index) in pastTurns" :key="'turn-' + index" class="turn-card" :class="turn.role">
+        <div class="turn-head">{{ turn.role === 'user' ? '提问' : '回答' }}</div>
+        <div class="turn-body">{{ turn.content }}</div>
+      </div>
+
+      <div v-if="pendingQuestion" class="turn-card user">
+        <div class="turn-head">提问</div>
+        <div class="turn-body">{{ pendingQuestion }}</div>
+      </div>
+
       <p v-if="loading && currentStep" class="status-line">
         {{ currentStep.title }}<span v-if="!answer">，请稍等</span>
       </p>
@@ -196,6 +324,25 @@ function sourceLabel(hit) {
         </div>
       </div>
     </div>
+
+    <a-drawer
+      v-model:open="historyOpen"
+      title="历史会话"
+      width="420"
+      destroy-on-close
+    >
+      <p v-if="!sessions.length" class="source-meta">还没有可查的历史会话。</p>
+      <button
+        v-for="item in sessions"
+        :key="item.sessionId"
+        type="button"
+        class="history-item"
+        @click="openSession(item)"
+      >
+        <strong>{{ item.title || '未命名会话' }}</strong>
+        <span>{{ formatTime(item.updateTime) }}</span>
+      </button>
+    </a-drawer>
 
     <a-drawer
       v-model:open="detailOpen"
@@ -261,6 +408,48 @@ function sourceLabel(hit) {
   gap: 12px;
   align-items: start;
   margin-bottom: 16px;
+}
+
+.turn-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.turn-card.user {
+  background: #f6ffed;
+  border-color: #d9f7be;
+}
+
+.turn-head {
+  color: rgba(0, 0, 0, 0.45);
+  margin-bottom: 6px;
+}
+
+.turn-body {
+  white-space: pre-wrap;
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+
+.history-item span {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
 }
 
 .chat-panel {

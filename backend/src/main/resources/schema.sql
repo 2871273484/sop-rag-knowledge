@@ -110,3 +110,27 @@ CREATE TABLE IF NOT EXISTS document_update_log (
 
 CREATE INDEX IF NOT EXISTS idx_document_update_log_code ON document_update_log ("documentCode");
 CREATE INDEX IF NOT EXISTS idx_document_file_hash ON document ("fileHash");
+
+CREATE TABLE IF NOT EXISTS chat_session (
+    id BIGSERIAL PRIMARY KEY,
+    "sessionId" VARCHAR(64) NOT NULL,
+    "userId" BIGINT,
+    title VARCHAR(512),
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0,
+    CONSTRAINT uni_chat_session UNIQUE ("sessionId")
+);
+
+CREATE TABLE IF NOT EXISTS chat_message (
+    id BIGSERIAL PRIMARY KEY,
+    "sessionId" VARCHAR(64) NOT NULL,
+    "userId" BIGINT,
+    role VARCHAR(32) NOT NULL,
+    content TEXT NOT NULL,
+    route VARCHAR(32),
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_session_user ON chat_session ("userId", "updateTime");
+CREATE INDEX IF NOT EXISTS idx_chat_message_session ON chat_message ("sessionId", id);

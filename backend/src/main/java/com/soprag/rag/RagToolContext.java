@@ -24,6 +24,7 @@ public final class RagToolContext {
     public static void begin(String question) {
         State state = new State();
         state.question = question;
+        state.evalQuestion = question;
         state.currentQuery = question;
         HOLDER.set(state);
     }
@@ -81,6 +82,8 @@ public final class RagToolContext {
 
     public static class State {
         public String question;
+        public String evalQuestion;
+        public String history;
         public String currentQuery;
         public RetrieveResultVO lastRetrieve;
         public List<RetrieveHitVO> hits = new ArrayList<>();

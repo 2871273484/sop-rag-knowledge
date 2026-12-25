@@ -66,7 +66,7 @@ public class RagTools {
         if (state.lastRetrieve == null) {
             return "还没有检索结果，请先调用 retrieveSop。";
         }
-        String asked = firstNonBlank(state.question, question);
+        String asked = firstNonBlank(state.evalQuestion, state.question, question);
         EvalResult result = evaluateHits(asked, currentHits());
         log.info("工具调用 evaluateContext: passed={}, relevant={}", result.isPassed(), result.getRelevantCount());
         RagToolContext.step("evaluate", "置信度评估工具", ragJudgeService.formatEval(result));
@@ -164,7 +164,8 @@ public class RagTools {
                 failReason = ragJudgeService.formatEval(state.lastEval);
             }
         }
-        return ragJudgeService.rewrite(asked, recalled, failReason);
+        String history = state == null ? "" : state.history;
+        return ragJudgeService.rewrite(asked, recalled, failReason, history);
     }
 
     public String formatHits(List<RetrieveHitVO> hits) {

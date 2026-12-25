@@ -81,7 +81,48 @@ public class RagJudgeService {
         return builder.toString();
     }
 
+    public String expandFollowUp(String question, String history) {
+        if (question == null || question.isBlank()) {
+            return "";
+        }
+        if (history == null || history.isBlank()) {
+            return question.trim();
+        }
+        if (!llmAvailable()) {
+            return question.trim();
+        }
+        try {
+            String content = ragChatClient().prompt()
+                    .system("""
+                            你把依赖上文的追问补成一句完整的检索问题，只做补全，不回答工艺问题。
+                            把“那个参数”“上一问”“哪个章节”这类指代换成上文里的具体对象、机台或参数。
+                            当前问题已经完整时原样返回。
+                            不要添加用户没问的条件，不要输出解释。
+                            """)
+                    .user("""
+                            最近对话：
+                            %s
+                            当前问题：%s
+                            只输出补全后的问题。
+                            """.formatted(history, question.trim()))
+                    .call()
+                    .content();
+            if (content != null && !content.isBlank()) {
+                String expanded = content.trim();
+                log.info("追问补全: {} -> {}", question, expanded);
+                return expanded;
+            }
+        } catch (Exception e) {
+            log.warn("追问补全失败: {}", e.getMessage());
+        }
+        return question.trim();
+    }
+
     public RewriteResult rewrite(String question, String snippets, String reason) {
+        return rewrite(question, snippets, reason, "");
+    }
+
+    public RewriteResult rewrite(String question, String snippets, String reason, String history) {
         RewriteResult fallback = new RewriteResult();
         fallback.setQuery(question);
         fallback.setReason("模型未启动，沿用原问题");
@@ -96,8 +137,11 @@ public class RagJudgeService {
                             俗称换成 SOP 里的标准术语，比如“那个胶水”换成“底部填充胶”。
                             原问题里的机台型号和 SOP 编号原样保留，不许改。
                             不允许加上用户没问的条件。
+                            如果当前问题依赖上文，先结合最近对话把指代补全。
                             """)
                     .user("""
+                            最近对话：
+                            %s
                             用户原问题：%s
                             上一轮召回片段：
                             %s
@@ -105,6 +149,7 @@ public class RagJudgeService {
                             只输出改写后的查询和改写理由。
                             %s
                             """.formatted(
+                            history == null ? "" : history,
                             question,
                             snippets == null ? "" : snippets,
                             reason == null ? "" : reason,
@@ -151,11 +196,12 @@ public class RagJudgeService {
                 2. evaluateContext：评估当前 Top5 是否足以回答用户原问题。至少 3 条相关才通过。
                 3. rewriteQuery：评估未通过时，把口语问题改写成更贴近 SOP 书面语的检索查询。
                 工作顺序：
-                - 先用用户原问题调用 retrieveSop，再调用 evaluateContext。
+                - 如果最近对话能补全当前问题里的指代，先用补全后的查询调用 retrieveSop，再调用 evaluateContext。
+                - 否则先用用户原问题调用 retrieveSop，再调用 evaluateContext。
                 - 若评估通过，停止调用工具，只回复 EVAL_PASSED。
                 - 若评估未通过，调用 rewriteQuery，再用返回的新查询调用 retrieveSop 和 evaluateContext。
                 - 改写最多 2 轮。工具若提示已达上限或应拒答，停止调用工具，只回复 EVAL_FAILED。
-                不要撰写最终作业答案，不要编造片段。评估必须针对用户原问题。
+                不要撰写最终作业答案，不要编造片段。评估必须针对补全后的检索问题。
                 """;
     }
 

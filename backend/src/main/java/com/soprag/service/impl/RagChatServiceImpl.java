@@ -54,16 +54,16 @@ public class RagChatServiceImpl implements RagChatService {
     private RagLlmClient ragLlmClient;
 
     @Override
-    public ChatAnswerVO ask(String question, String sessionId) {
-        return run(question, sessionId, null);
+    public ChatAnswerVO ask(String question, String sessionId, Long userId) {
+        return run(question, sessionId, userId, null);
     }
 
     @Override
-    public SseEmitter stream(String question, String sessionId) {
+    public SseEmitter stream(String question, String sessionId, Long userId) {
         SseEmitter emitter = new SseEmitter(300_000L);
         streamExecutor.execute(() -> {
             try {
-                ChatAnswerVO answer = run(question, sessionId, emitter);
+                ChatAnswerVO answer = run(question, sessionId, userId, emitter);
                 emitter.send(SseEmitter.event().name("cite").data(answer.getCitations()));
                 emitter.send(SseEmitter.event().name("done").data(answer));
                 emitter.complete();
@@ -81,12 +81,13 @@ public class RagChatServiceImpl implements RagChatService {
         return emitter;
     }
 
-    private ChatAnswerVO run(String question, String sessionId, SseEmitter emitter) {
+    private ChatAnswerVO run(String question, String sessionId, Long userId, SseEmitter emitter) {
         String normalized = question == null ? "" : question.trim();
         if (normalized.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请输入问题");
         }
-        String sid = chatMemoryService.ensureSessionId(sessionId);
+        String sid = chatMemoryService.ensureSessionId(sessionId, userId);
+        chatMemoryService.restoreIfNeeded(sid);
         ChatAnswerVO answer = new ChatAnswerVO();
         answer.setSessionId(sid);
         answer.setQuestion(normalized);
@@ -98,7 +99,7 @@ public class RagChatServiceImpl implements RagChatService {
             answer.setFaqCode(faqHit.getCode());
             answer.setFaqScore(faqHit.getScore());
             answer.setAnswer(faqHit.getAnswer() + "\n来源：" + faqHit.getCode());
-            chatMemoryService.append(sid, normalized, answer.getAnswer());
+            chatMemoryService.append(sid, userId, normalized, answer.getAnswer(), answer.getRoute());
             emitAnswer(emitter, answer.getAnswer());
             return answer;
         }
@@ -108,13 +109,24 @@ public class RagChatServiceImpl implements RagChatService {
         RagToolContext.State state = RagToolContext.require();
         state.listener = step -> emitExistingStep(answer, emitter, step);
         try {
-            return runRetrieveLoop(normalized, sid, answer, emitter);
+            return runRetrieveLoop(normalized, sid, userId, answer, emitter);
         } finally {
             RagToolContext.clear();
         }
     }
 
-    private ChatAnswerVO runRetrieveLoop(String question, String sid, ChatAnswerVO answer, SseEmitter emitter) {
+    private ChatAnswerVO runRetrieveLoop(String question, String sid, Long userId, ChatAnswerVO answer, SseEmitter emitter) {
+        String history = chatMemoryService.historyText(sid);
+        String standalone = ragJudgeService.expandFollowUp(question, history);
+        RagToolContext.State memoryState = RagToolContext.require();
+        memoryState.history = history;
+        memoryState.evalQuestion = standalone == null || standalone.isBlank() ? question : standalone;
+        memoryState.currentQuery = memoryState.evalQuestion;
+        if (history != null && !history.isBlank()) {
+            addStep(answer, emitter, "memory", "对话记忆",
+                    "已带上最近 " + ragProperties.getMemoryWindow() + " 轮会话。"
+                            + (question.equals(memoryState.evalQuestion) ? "" : "追问已补全为「" + memoryState.evalQuestion + "」"));
+        }
         if (ragLlmClient.available()) {
             addStep(answer, emitter, "agent", "工具编排", "ChatClient 已挂载检索、评估、改写三个工具，由模型自主调用");
             try {
@@ -162,7 +174,7 @@ public class RagChatServiceImpl implements RagChatService {
             addStep(answer, emitter, "refuse", "拒答", "重试后仍不足，引导人工确认并返回已获取摘要");
             emitAnswer(emitter, answer.getAnswer());
         }
-        chatMemoryService.append(sid, question, answer.getAnswer());
+        chatMemoryService.append(sid, userId, question, answer.getAnswer(), answer.getRoute());
         return answer;
     }
 
@@ -174,17 +186,21 @@ public class RagChatServiceImpl implements RagChatService {
                     最近对话：
                     %s
                     用户原问题：%s
+                    补全后的检索问题：%s
                     当前查询：%s
                     已改写 %d 轮。请根据当前进度继续调用尚未完成的工具。
                     评估通过回复 EVAL_PASSED；改写用尽仍不足回复 EVAL_FAILED。
                     """.formatted(history == null ? "" : history, question,
+                        state.evalQuestion == null ? question : state.evalQuestion,
                         state.currentQuery == null ? question : state.currentQuery, state.rewriteCount)
                 : """
                     最近对话：
                     %s
                     用户原问题：%s
-                    请按工具顺序完成检索编排。
-                    """.formatted(history == null ? "" : history, question);
+                    补全后的检索问题：%s
+                    请按工具顺序完成检索编排。首轮检索请使用补全后的检索问题。
+                    """.formatted(history == null ? "" : history, question,
+                        state.evalQuestion == null ? question : state.evalQuestion);
         String content = ragLlmClient.client().prompt()
                 .system(ragJudgeService.agentSystemPrompt())
                 .user(instruction)
@@ -244,7 +260,8 @@ public class RagChatServiceImpl implements RagChatService {
     private void runDeterministicLoop(String question, ChatAnswerVO answer, SseEmitter emitter) {
         RagToolContext.State state = RagToolContext.require();
         int maxRewrite = Math.max(ragProperties.getRewriteMax(), 0);
-        String currentQuery = state.currentQuery == null || state.currentQuery.isBlank() ? question : state.currentQuery;
+        String fallbackQuery = state.evalQuestion == null || state.evalQuestion.isBlank() ? question : state.evalQuestion;
+        String currentQuery = state.currentQuery == null || state.currentQuery.isBlank() ? fallbackQuery : state.currentQuery;
         retrieveAndRecord(currentQuery, answer, emitter);
         evaluateAndRecord(question, answer, emitter);
         while (state.lastEval != null && !state.lastEval.isPassed() && state.rewriteCount < maxRewrite) {
@@ -270,7 +287,8 @@ public class RagChatServiceImpl implements RagChatService {
 
     private void evaluateAndRecord(String question, ChatAnswerVO answer, SseEmitter emitter) {
         RagToolContext.State state = RagToolContext.require();
-        EvalResult evalResult = ragTools.evaluateHits(question, state.hits);
+        String asked = state.evalQuestion == null || state.evalQuestion.isBlank() ? question : state.evalQuestion;
+        EvalResult evalResult = ragTools.evaluateHits(asked, state.hits);
         addStep(answer, emitter, "evaluate", "置信度评估", ragJudgeService.formatEval(evalResult));
     }
 
