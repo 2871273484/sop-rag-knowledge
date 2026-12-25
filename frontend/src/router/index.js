@@ -56,6 +56,11 @@ const router = createRouter({
           meta: { title: 'FAQ 管理', admin: true },
         },
         {
+          path: 'eval',
+          component: () => import('../views/eval/EvalView.vue'),
+          meta: { title: '评测集', admin: true },
+        },
+        {
           path: 'document',
           component: () => import('../views/document/DocumentListView.vue'),
           meta: { title: '文档列表', admin: true },

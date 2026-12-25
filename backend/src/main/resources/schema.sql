@@ -137,3 +137,40 @@ CREATE TABLE IF NOT EXISTS chat_message (
 
 CREATE INDEX IF NOT EXISTS idx_chat_session_user ON chat_session ("userId", "updateTime");
 CREATE INDEX IF NOT EXISTS idx_chat_message_session ON chat_message ("sessionId", id);
+
+CREATE TABLE IF NOT EXISTS eval_case (
+    id BIGSERIAL PRIMARY KEY,
+    code VARCHAR(64) NOT NULL,
+    question TEXT NOT NULL,
+    category VARCHAR(32) NOT NULL,
+    source VARCHAR(32) NOT NULL DEFAULT 'constructed',
+    "documentCode" VARCHAR(128) NOT NULL,
+    "sectionNo" VARCHAR(64),
+    "goldSnippet" TEXT NOT NULL,
+    "mustContain" TEXT NOT NULL,
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isDelete" SMALLINT NOT NULL DEFAULT 0,
+    CONSTRAINT uni_eval_case_code UNIQUE (code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_case_category ON eval_case (category);
+
+CREATE TABLE IF NOT EXISTS eval_run (
+    id BIGSERIAL PRIMARY KEY,
+    status VARCHAR(32) NOT NULL,
+    total INTEGER NOT NULL DEFAULT 0,
+    finished INTEGER NOT NULL DEFAULT 0,
+    "hitCount" INTEGER NOT NULL DEFAULT 0,
+    "recallAt5" DOUBLE PRECISION,
+    "denseRecallAt5" DOUBLE PRECISION,
+    "sparseRecallAt5" DOUBLE PRECISION,
+    "processRecall" DOUBLE PRECISION,
+    "identifierRecall" DOUBLE PRECISION,
+    "colloquialRecall" DOUBLE PRECISION,
+    "denseIdentifierRecall" DOUBLE PRECISION,
+    "reportJson" TEXT,
+    message VARCHAR(1024),
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "finishTime" TIMESTAMP
+);

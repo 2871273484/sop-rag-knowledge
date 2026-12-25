@@ -14,6 +14,7 @@ const selectedKeys = computed(() => {
   if (route.path.startsWith('/retrieve')) return ['/retrieve']
   if (route.path.startsWith('/chat')) return ['/chat']
   if (route.path.startsWith('/faq')) return ['/faq']
+  if (route.path.startsWith('/eval')) return ['/eval']
   if (route.path.startsWith('/document/parse')) return ['/document/parse']
   if (route.path.startsWith('/document/update')) return ['/document/update']
   if (route.path.startsWith('/document')) return ['/document']
@@ -52,6 +53,7 @@ async function onLogout() {
           <a-menu-item key="/">首页</a-menu-item>
           <a-menu-item key="/chat">SOP 问答</a-menu-item>
           <a-menu-item v-if="userStore.isAdmin" key="/faq">FAQ 管理</a-menu-item>
+          <a-menu-item v-if="userStore.isAdmin" key="/eval">评测集</a-menu-item>
           <a-menu-item key="/retrieve">混合检索</a-menu-item>
           <a-menu-item v-if="userStore.isAdmin" key="/document">文档</a-menu-item>
           <a-menu-item v-if="userStore.isAdmin" key="/document/parse">文档解析</a-menu-item>
