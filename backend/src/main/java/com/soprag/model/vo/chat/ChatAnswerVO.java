@@ -1,6 +1,6 @@
 package com.soprag.model.vo.chat;
 
-import com.soprag.model.vo.retrieve.RetrieveHitVO;
+import com.soprag.rag.EvalItem;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -26,9 +26,19 @@ public class ChatAnswerVO implements Serializable {
 
     private int rewriteCount;
 
+    private Boolean evalPassed;
+
+    private Integer relevantCount;
+
+    private String evalSummary;
+
+    private String citationWarning;
+
+    private List<EvalItem> evalItems = new ArrayList<>();
+
     private List<ChatStepVO> steps = new ArrayList<>();
 
-    private List<RetrieveHitVO> citations = new ArrayList<>();
+    private List<ChatCitationVO> citations = new ArrayList<>();
 
     private static final long serialVersionUID = 1L;
 }

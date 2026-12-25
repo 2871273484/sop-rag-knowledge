@@ -47,6 +47,7 @@ function dispatchSse(block, handlers) {
   }
   if (event === 'step') handlers.onStep?.(data)
   else if (event === 'token') handlers.onToken?.(typeof data === 'string' ? data : String(data))
+  else if (event === 'cite') handlers.onCite?.(data)
   else if (event === 'done') handlers.onDone?.(data)
   else if (event === 'error') handlers.onError?.(typeof data === 'string' ? data : data?.message || '问答失败')
 }

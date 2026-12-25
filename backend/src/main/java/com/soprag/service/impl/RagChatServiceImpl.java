@@ -4,39 +4,39 @@ import com.soprag.common.ErrorCode;
 import com.soprag.config.RagProperties;
 import com.soprag.exception.BusinessException;
 import com.soprag.model.vo.chat.ChatAnswerVO;
+import com.soprag.model.vo.chat.ChatCitationVO;
 import com.soprag.model.vo.chat.ChatStepVO;
 import com.soprag.model.vo.retrieve.RetrieveHitVO;
-import com.soprag.model.vo.retrieve.RetrieveResultVO;
 import com.soprag.rag.ChatMemoryService;
+import com.soprag.rag.CitationSupport;
 import com.soprag.rag.EvalResult;
 import com.soprag.rag.FaqHit;
 import com.soprag.rag.RagJudgeService;
+import com.soprag.rag.RagLlmClient;
+import com.soprag.rag.RagToolContext;
 import com.soprag.rag.RagTools;
 import com.soprag.rag.RewriteResult;
 import com.soprag.service.FaqService;
-import com.soprag.service.HybridRetrieveService;
 import com.soprag.service.RagChatService;
 import jakarta.annotation.Resource;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@Slf4j
 @Service
 public class RagChatServiceImpl implements RagChatService {
 
-    private final ExecutorService streamExecutor = Executors.newCachedThreadPool();
+    private final ExecutorService streamExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Resource
     private FaqService faqService;
-
-    @Resource
-    private HybridRetrieveService hybridRetrieveService;
 
     @Resource
     private RagJudgeService ragJudgeService;
@@ -50,8 +50,8 @@ public class RagChatServiceImpl implements RagChatService {
     @Resource
     private RagTools ragTools;
 
-    @Autowired(required = false)
-    private ChatClient ragChatClient;
+    @Resource
+    private RagLlmClient ragLlmClient;
 
     @Override
     public ChatAnswerVO ask(String question, String sessionId) {
@@ -60,21 +60,24 @@ public class RagChatServiceImpl implements RagChatService {
 
     @Override
     public SseEmitter stream(String question, String sessionId) {
-        SseEmitter emitter = new SseEmitter(180_000L);
+        SseEmitter emitter = new SseEmitter(300_000L);
         streamExecutor.execute(() -> {
             try {
                 ChatAnswerVO answer = run(question, sessionId, emitter);
+                emitter.send(SseEmitter.event().name("cite").data(answer.getCitations()));
                 emitter.send(SseEmitter.event().name("done").data(answer));
                 emitter.complete();
             } catch (Exception e) {
                 try {
-                    emitter.send(SseEmitter.event().name("error").data(e.getMessage() == null ? "问答失败" : e.getMessage()));
+                    emitter.send(SseEmitter.event().name("error")
+                            .data(e.getMessage() == null ? "问答失败" : e.getMessage()));
+                    emitter.complete();
                 } catch (IOException ignored) {
-                    // 前端已断开
+                    emitter.completeWithError(e);
                 }
-                emitter.completeWithError(e);
             }
         });
+        emitter.onTimeout(emitter::complete);
         return emitter;
     }
 
@@ -101,88 +104,212 @@ public class RagChatServiceImpl implements RagChatService {
         }
         addStep(answer, emitter, "faq", "FAQ 未命中", "最高相似度低于 0.95，进入检索编排");
 
-        String currentQuery = normalized;
-        RetrieveResultVO retrieveResult = null;
-        EvalResult evalResult = null;
-        int rewriteCount = 0;
-        int maxRewrite = Math.max(ragProperties.getRewriteMax(), 0);
+        RagToolContext.begin(normalized);
+        RagToolContext.State state = RagToolContext.require();
+        state.listener = step -> emitExistingStep(answer, emitter, step);
+        try {
+            return runRetrieveLoop(normalized, sid, answer, emitter);
+        } finally {
+            RagToolContext.clear();
+        }
+    }
 
-        while (true) {
-            retrieveResult = hybridRetrieveService.retrieve(currentQuery);
-            addStep(answer, emitter, "retrieve", "检索增强",
-                    "查询「%s」，稠密 %d 条，稀疏 %d 条，RRF %d 条，精排%s，返回 %d 条"
-                            .formatted(currentQuery,
-                                    retrieveResult.getDenseHits().size(),
-                                    retrieveResult.getSparseHits().size(),
-                                    retrieveResult.getRrfHits().size(),
-                                    retrieveResult.isRerankUsed() ? "已启用" : "回退 RRF",
-                                    retrieveResult.getHits().size()));
-
-            evalResult = ragJudgeService.evaluate(normalized, retrieveResult.getHits());
-            addStep(answer, emitter, "evaluate", "置信度评估",
-                    evalResult.getSummary() + (evalResult.isPassed() ? "，通过" : "，未通过"));
-
-            if (evalResult.isPassed()) {
-                break;
+    private ChatAnswerVO runRetrieveLoop(String question, String sid, ChatAnswerVO answer, SseEmitter emitter) {
+        if (ragLlmClient.available()) {
+            addStep(answer, emitter, "agent", "工具编排", "ChatClient 已挂载检索、评估、改写三个工具，由模型自主调用");
+            try {
+                runAgentTools(question, sid, false);
+                if (!loopSettled()) {
+                    addStep(answer, emitter, "agent", "工具编排继续", "模型尚未走完检索评估改写闭环，再给一轮工具调用");
+                    runAgentTools(question, sid, true);
+                }
+            } catch (Exception e) {
+                log.warn("ChatClient 工具编排失败: {}", e.getMessage());
+                addStep(answer, emitter, "agent", "工具编排异常", e.getMessage() == null ? "模型工具调用失败" : e.getMessage());
             }
-            if (rewriteCount >= maxRewrite) {
-                break;
-            }
-            RewriteResult rewrite = ragJudgeService.rewrite(
-                    normalized,
-                    ragTools.formatHits(retrieveResult.getHits()),
-                    evalResult.getSummary()
-            );
-            String rewritten = rewrite.getQuery() == null ? currentQuery : rewrite.getQuery().trim();
-            if (rewritten.isEmpty() || rewritten.equals(currentQuery)) {
-                addStep(answer, emitter, "rewrite", "查询改写跳过",
-                        rewrite.getReason() == null ? "改写结果与当前查询相同" : rewrite.getReason());
-                break;
-            }
-            rewriteCount++;
-            currentQuery = rewritten;
-            addStep(answer, emitter, "rewrite", "查询改写 " + rewriteCount,
-                    currentQuery + "；" + (rewrite.getReason() == null ? "" : rewrite.getReason()));
+            completeMissingLoop(question, answer, emitter);
+        } else {
+            addStep(answer, emitter, "agent", "工具编排回退", "对话模型不可用，改走固定检索评估流程");
+            runDeterministicLoop(question, answer, emitter);
         }
 
-        answer.setRewriteCount(rewriteCount);
-        List<RetrieveHitVO> hits = retrieveResult == null ? List.of() : retrieveResult.getHits();
-        answer.setCitations(hits);
+        RagToolContext.State state = RagToolContext.require();
+        EvalResult evalResult = state.lastEval;
+        List<RetrieveHitVO> hits = state.hits == null ? List.of() : state.hits;
+        answer.setRewriteCount(state.rewriteCount);
+        if (evalResult != null) {
+            answer.setEvalPassed(evalResult.isPassed());
+            answer.setRelevantCount(evalResult.getRelevantCount());
+            answer.setEvalSummary(evalResult.getSummary());
+            answer.setEvalItems(evalResult.getItems());
+        }
 
         if (evalResult != null && evalResult.isPassed() && !hits.isEmpty()) {
             answer.setRoute("rag");
             answer.setRefused(false);
-            String generated = generate(normalized, chatMemoryService.historyText(sid), hits, emitter);
+            String generated = generate(question, chatMemoryService.historyText(sid), hits, emitter);
+            List<ChatCitationVO> citations = CitationSupport.bind(hits, generated);
+            List<Integer> invalid = CitationSupport.invalidIndexes(generated, hits.size());
+            answer.setCitations(citations);
+            answer.setCitationWarning(CitationSupport.warning(generated, citations, invalid));
             answer.setAnswer(generated);
-            addStep(answer, emitter, "generate", "答案生成", "已按检索片段组织回答");
+            addStep(answer, emitter, "generate", "答案生成", "已按检索片段组织回答，并完成引用溯源校验");
         } else {
             answer.setRoute("refuse");
             answer.setRefused(true);
+            answer.setCitations(CitationSupport.bind(hits, ""));
             answer.setAnswer(ragJudgeService.refuseAnswer(hits));
-            addStep(answer, emitter, "refuse", "拒答", "重试后仍不足，返回已获取摘要");
+            addStep(answer, emitter, "refuse", "拒答", "重试后仍不足，引导人工确认并返回已获取摘要");
             emitAnswer(emitter, answer.getAnswer());
         }
-        chatMemoryService.append(sid, normalized, answer.getAnswer());
+        chatMemoryService.append(sid, question, answer.getAnswer());
         return answer;
     }
 
+    private void runAgentTools(String question, String sid, boolean resume) {
+        RagToolContext.State state = RagToolContext.require();
+        String history = chatMemoryService.historyText(sid);
+        String instruction = resume
+                ? """
+                    最近对话：
+                    %s
+                    用户原问题：%s
+                    当前查询：%s
+                    已改写 %d 轮。请根据当前进度继续调用尚未完成的工具。
+                    评估通过回复 EVAL_PASSED；改写用尽仍不足回复 EVAL_FAILED。
+                    """.formatted(history == null ? "" : history, question,
+                        state.currentQuery == null ? question : state.currentQuery, state.rewriteCount)
+                : """
+                    最近对话：
+                    %s
+                    用户原问题：%s
+                    请按工具顺序完成检索编排。
+                    """.formatted(history == null ? "" : history, question);
+        String content = ragLlmClient.client().prompt()
+                .system(ragJudgeService.agentSystemPrompt())
+                .user(instruction)
+                .tools(ragTools)
+                .toolContext(Map.of(RagToolContext.KEY, state))
+                .call()
+                .content();
+        log.info("ChatClient 工具编排结束: resume={}, toolInvoked={}, retrieveRound={}, rewriteCount={}, reply={}",
+                resume, state.toolInvoked, state.retrieveRound, state.rewriteCount, abbreviate(content));
+    }
+
+    private boolean loopSettled() {
+        RagToolContext.State state = RagToolContext.current();
+        if (state == null || state.lastRetrieve == null || state.lastEval == null) {
+            return false;
+        }
+        if (state.evaluatedSeq != state.retrieveSeq) {
+            return false;
+        }
+        if (state.currentQuery != null && state.lastRetrieve.getQuery() != null
+                && !state.currentQuery.equals(state.lastRetrieve.getQuery())) {
+            return false;
+        }
+        if (state.lastEval.isPassed() || state.rewriteHalted) {
+            return true;
+        }
+        return state.rewriteCount >= Math.max(ragProperties.getRewriteMax(), 0);
+    }
+
+    private void completeMissingLoop(String question, ChatAnswerVO answer, SseEmitter emitter) {
+        RagToolContext.State state = RagToolContext.require();
+        int maxRewrite = Math.max(ragProperties.getRewriteMax(), 0);
+        if (state.lastRetrieve == null) {
+            addStep(answer, emitter, "agent", "工具编排补齐",
+                    state.toolInvoked ? "模型未完成检索，后端补齐检索评估" : "模型未调用工具，后端按固定流程补齐");
+            runDeterministicLoop(question, answer, emitter);
+            return;
+        }
+        if (state.currentQuery != null && state.lastRetrieve.getQuery() != null
+                && !state.currentQuery.equals(state.lastRetrieve.getQuery())) {
+            retrieveAndRecord(state.currentQuery, answer, emitter);
+        }
+        ensureEvaluated(question, answer, emitter);
+        while (state.lastEval != null && !state.lastEval.isPassed() && state.rewriteCount < maxRewrite) {
+            addStep(answer, emitter, "agent", "工具编排补齐", "评估未通过且改写未满 " + maxRewrite + " 轮，继续改写重试");
+            if (!rewriteAndRecord(question, answer, emitter)) {
+                break;
+            }
+            retrieveAndRecord(state.currentQuery, answer, emitter);
+            evaluateAndRecord(question, answer, emitter);
+        }
+        if (state.lastEval != null && !state.lastEval.isPassed()) {
+            ensureEvaluated(question, answer, emitter);
+        }
+    }
+
+    private void runDeterministicLoop(String question, ChatAnswerVO answer, SseEmitter emitter) {
+        RagToolContext.State state = RagToolContext.require();
+        int maxRewrite = Math.max(ragProperties.getRewriteMax(), 0);
+        String currentQuery = state.currentQuery == null || state.currentQuery.isBlank() ? question : state.currentQuery;
+        retrieveAndRecord(currentQuery, answer, emitter);
+        evaluateAndRecord(question, answer, emitter);
+        while (state.lastEval != null && !state.lastEval.isPassed() && state.rewriteCount < maxRewrite) {
+            if (!rewriteAndRecord(question, answer, emitter)) {
+                break;
+            }
+            retrieveAndRecord(state.currentQuery, answer, emitter);
+            evaluateAndRecord(question, answer, emitter);
+        }
+    }
+
+    private void retrieveAndRecord(String query, ChatAnswerVO answer, SseEmitter emitter) {
+        var retrieveResult = ragTools.retrieveHits(query);
+        addStep(answer, emitter, "retrieve", "检索增强",
+                "查询「%s」，稠密 %d 条，稀疏 %d 条，RRF %d 条，精排%s，返回 %d 条"
+                        .formatted(query,
+                                retrieveResult.getDenseHits().size(),
+                                retrieveResult.getSparseHits().size(),
+                                retrieveResult.getRrfHits().size(),
+                                retrieveResult.isRerankUsed() ? "已启用" : "回退 RRF",
+                                retrieveResult.getHits().size()));
+    }
+
+    private void evaluateAndRecord(String question, ChatAnswerVO answer, SseEmitter emitter) {
+        RagToolContext.State state = RagToolContext.require();
+        EvalResult evalResult = ragTools.evaluateHits(question, state.hits);
+        addStep(answer, emitter, "evaluate", "置信度评估", ragJudgeService.formatEval(evalResult));
+    }
+
+    private void ensureEvaluated(String question, ChatAnswerVO answer, SseEmitter emitter) {
+        RagToolContext.State state = RagToolContext.require();
+        if (state.lastEval == null || state.evaluatedSeq != state.retrieveSeq) {
+            evaluateAndRecord(question, answer, emitter);
+        }
+    }
+
+    private boolean rewriteAndRecord(String question, ChatAnswerVO answer, SseEmitter emitter) {
+        RagToolContext.State state = RagToolContext.require();
+        RewriteResult rewrite = ragTools.rewriteInternal(
+                question,
+                ragTools.formatHits(state.hits),
+                state.lastEval == null ? "" : ragJudgeService.formatEval(state.lastEval)
+        );
+        String rewritten = rewrite.getQuery() == null ? state.currentQuery : rewrite.getQuery().trim();
+        String current = state.currentQuery == null ? "" : state.currentQuery;
+        if (rewritten == null || rewritten.isEmpty() || rewritten.equals(current)) {
+            state.rewriteHalted = true;
+            addStep(answer, emitter, "rewrite", "查询改写跳过",
+                    rewrite.getReason() == null ? "改写结果与当前查询相同" : rewrite.getReason());
+            return false;
+        }
+        state.rewriteCount++;
+        state.currentQuery = rewritten;
+        addStep(answer, emitter, "rewrite", "查询改写 " + state.rewriteCount,
+                rewritten + "；" + (rewrite.getReason() == null ? "" : rewrite.getReason()));
+        return true;
+    }
+
     private String generate(String question, String history, List<RetrieveHitVO> hits, SseEmitter emitter) {
-        if (emitter != null && ragChatClient != null) {
+        if (emitter != null && ragLlmClient.available()) {
             try {
                 StringBuilder builder = new StringBuilder();
-                ragChatClient.prompt()
-                        .system("""
-                                你是封装厂 SOP 问答助手。只能依据给定片段回答。
-                                关键参数和操作步骤必须原文摘录。片段里没有就回答“当前知识库没有找到对应标准”。
-                                按步骤分条，每条后面标注片段编号。不要编造机台参数。
-                                """)
-                        .user("""
-                                最近对话：
-                                %s
-                                用户问题：%s
-                                检索片段：
-                                %s
-                                """.formatted(history == null ? "" : history, question, ragJudgeService.buildContext(hits)))
+                ragLlmClient.client().prompt()
+                        .system(ragJudgeService.generateSystemPrompt())
+                        .user(ragJudgeService.generateUserPrompt(question, history, ragJudgeService.buildContext(hits)))
                         .stream()
                         .content()
                         .toStream()
@@ -200,13 +327,15 @@ public class RagChatServiceImpl implements RagChatService {
                 if (!builder.isEmpty()) {
                     return builder.toString().trim();
                 }
+            } catch (BusinessException e) {
+                throw e;
             } catch (Exception ignored) {
                 // 模型流式失败时回退整段生成
             }
         }
-        String answer = ragJudgeService.generate(question, history, hits);
-        emitAnswer(emitter, answer);
-        return answer;
+        String generated = ragJudgeService.generate(question, history, hits);
+        emitAnswer(emitter, generated);
+        return generated;
     }
 
     private void addStep(ChatAnswerVO answer, SseEmitter emitter, String type, String title, String detail) {
@@ -214,6 +343,10 @@ public class RagChatServiceImpl implements RagChatService {
         step.setType(type);
         step.setTitle(title);
         step.setDetail(detail);
+        emitExistingStep(answer, emitter, step);
+    }
+
+    private void emitExistingStep(ChatAnswerVO answer, SseEmitter emitter, ChatStepVO step) {
         answer.getSteps().add(step);
         if (emitter == null) {
             return;
@@ -238,5 +371,13 @@ public class RagChatServiceImpl implements RagChatService {
 
     private String round(double value) {
         return String.format("%.4f", value);
+    }
+
+    private String abbreviate(String text) {
+        if (text == null) {
+            return "";
+        }
+        String compact = text.replace('\n', ' ').trim();
+        return compact.length() <= 80 ? compact : compact.substring(0, 80) + "…";
     }
 }
