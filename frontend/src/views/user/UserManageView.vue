@@ -8,7 +8,7 @@ import PageHead from '../../components/PageHead.vue'
 import RecordTable from '../../components/RecordTable.vue'
 import dayjs from 'dayjs'
 import { deleteUser, listUserByPage, updateUser } from '../../api/user'
-import { isAdminRole, roleText } from '../../utils/format'
+import { isAdminRole, JOB_ROLE_OPTIONS, jobRoleText, roleText } from '../../utils/format'
 
 const router = useRouter()
 const loading = ref(false)
@@ -27,6 +27,7 @@ const editForm = reactive({
   userName: '',
   userAvatar: '',
   userRole: 'user',
+  jobRole: 'operator',
 })
 
 const pagination = reactive({
@@ -44,6 +45,7 @@ const columns = [
   { title: '用户名', dataIndex: 'userName', key: 'userName', width: 120 },
   { title: '头像', dataIndex: 'userAvatar', key: 'userAvatar', width: 80 },
   { title: '用户角色', dataIndex: 'userRole', key: 'userRole', width: 110 },
+  { title: '岗位', dataIndex: 'jobRole', key: 'jobRole', width: 120 },
   { title: '创建时间', dataIndex: 'createTime', key: 'createTime', width: 180 },
   { title: '更新时间', dataIndex: 'updateTime', key: 'updateTime', width: 180 },
   { title: '操作', key: 'action', width: 140, fixed: 'right' },
@@ -92,6 +94,7 @@ function handleEdit(record) {
   editForm.userName = record.userName || ''
   editForm.userAvatar = record.userAvatar || ''
   editForm.userRole = isAdminRole(record.userRole) ? 'admin' : 'user'
+  editForm.jobRole = record.jobRole || 'operator'
   showEdit.value = true
 }
 
@@ -101,6 +104,7 @@ async function handleUpdateUser() {
     userName: editForm.userName,
     userAvatar: editForm.userAvatar,
     userRole: editForm.userRole,
+    jobRole: editForm.userRole === 'admin' ? null : editForm.jobRole,
   })
   message.success('更新成功')
   showEdit.value = false
@@ -160,7 +164,7 @@ onMounted(fetchUserList)
       :data-source="userList"
       :loading="loading"
       :pagination="pagination"
-      :scroll="{ x: 1100 }"
+      :scroll="{ x: 1220 }"
       row-key="id"
       @change="handleTableChange"
     >
@@ -174,6 +178,9 @@ onMounted(fetchUserList)
           <a-tag :color="isAdminRole(record.userRole) ? 'blue' : 'green'">
             {{ roleText(record.userRole) }}
           </a-tag>
+        </template>
+        <template v-else-if="column.key === 'jobRole'">
+          {{ isAdminRole(record.userRole) ? '—' : jobRoleText(record.jobRole) }}
         </template>
         <template v-else-if="column.dataIndex === 'createTime'">
           {{ formatDate(record.createTime) }}
@@ -212,6 +219,9 @@ onMounted(fetchUserList)
             <a-select-option value="user">普通用户</a-select-option>
             <a-select-option value="admin">管理员</a-select-option>
           </a-select>
+        </a-form-item>
+        <a-form-item v-if="editForm.userRole !== 'admin'" label="岗位">
+          <a-select v-model:value="editForm.jobRole" :options="JOB_ROLE_OPTIONS" />
         </a-form-item>
       </a-form>
     </a-modal>

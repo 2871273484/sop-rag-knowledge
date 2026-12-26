@@ -55,6 +55,11 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
 
     @Override
     public RetrieveResultVO retrieve(String query) {
+        return retrieve(query, null);
+    }
+
+    @Override
+    public RetrieveResultVO retrieve(String query, List<Long> documentIds) {
         String normalized = query == null ? "" : query.trim();
         if (normalized.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请输入检索问题");
@@ -65,18 +70,26 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
 
         RetrieveResultVO result = new RetrieveResultVO();
         result.setQuery(normalized);
+        if (documentIds != null && documentIds.isEmpty()) {
+            result.setDenseHits(List.of());
+            result.setSparseHits(List.of());
+            result.setRrfHits(List.of());
+            result.setHits(List.of());
+            result.setRerankUsed(false);
+            return result;
+        }
 
         long embedStart = System.currentTimeMillis();
         DualEmbedding embedding = bgeM3Client.embed(List.of(normalized)).getFirst();
         result.setEmbedMs(System.currentTimeMillis() - embedStart);
 
         long denseStart = System.currentTimeMillis();
-        List<ChunkHit> denseHits = searchDense(embedding);
+        List<ChunkHit> denseHits = searchDense(embedding, documentIds);
         result.setDenseMs(System.currentTimeMillis() - denseStart);
         result.setDenseHits(toVoList(denseHits));
 
         long sparseStart = System.currentTimeMillis();
-        List<ChunkHit> sparseHits = searchSparse(embedding);
+        List<ChunkHit> sparseHits = searchSparse(embedding, documentIds);
         result.setSparseMs(System.currentTimeMillis() - sparseStart);
         result.setSparseHits(toVoList(sparseHits));
 
@@ -101,7 +114,7 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
         return result;
     }
 
-    private List<ChunkHit> searchDense(DualEmbedding embedding) {
+    private List<ChunkHit> searchDense(DualEmbedding embedding, List<Long> documentIds) {
         String literal = VectorLiterals.toDenseLiteral(embedding.getDense());
         int topK = Math.max(retrieveProperties.getDenseTopK(), 1);
         double minScore = retrieveProperties.getDenseMinScore();
@@ -117,6 +130,7 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
                   AND d."isDelete" = 0
                   AND d."vectorStatus" = 'ready'
                   AND 1 - (c.embedding <=> CAST(? AS vector)) >= ?
+                """ + documentFilter(documentIds) + """
                 ORDER BY c.embedding <=> CAST(? AS vector)
                 LIMIT ?
                 """;
@@ -135,13 +149,13 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
         return hits;
     }
 
-    private List<ChunkHit> searchSparse(DualEmbedding embedding) {
+    private List<ChunkHit> searchSparse(DualEmbedding embedding, List<Long> documentIds) {
         Map<String, Float> querySparse = embedding.getSparse();
         if (querySparse == null || querySparse.isEmpty()) {
             return List.of();
         }
         List<ChunkHit> scored = new ArrayList<>();
-        jdbcTemplate.query(CHILD_SELECT + " AND c.\"sparseEmbedding\" IS NOT NULL", rs -> {
+        jdbcTemplate.query(CHILD_SELECT + documentFilter(documentIds) + " AND c.\"sparseEmbedding\" IS NOT NULL", rs -> {
             Map<String, Float> docSparse = readSparse(rs.getString("sparse"));
             double score = sparseDot(querySparse, docSparse);
             if (score <= 0) {
@@ -276,6 +290,14 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
             }
         }
         return score;
+    }
+
+    private String documentFilter(List<Long> documentIds) {
+        if (documentIds == null) {
+            return "";
+        }
+        String in = documentIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+        return " AND d.id IN (" + in + ") ";
     }
 
     private ChunkHit copyHit(ChunkHit source) {

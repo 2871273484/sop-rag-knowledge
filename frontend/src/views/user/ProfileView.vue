@@ -5,7 +5,7 @@ import PageHead from '../../components/PageHead.vue'
 import { updateUser } from '../../api/user'
 import { useUserStore } from '../../stores/user'
 import { GENDER_OPTIONS } from '../../constants'
-import { formatTime, isAdminRole, roleText } from '../../utils/format'
+import { formatTime, isAdminRole, jobRoleText, roleText } from '../../utils/format'
 
 const userStore = useUserStore()
 const saving = ref(false)
@@ -77,6 +77,7 @@ onMounted(fill)
         <a-avatar :size="64" :src="form.userAvatar">{{ displayName.charAt(0) }}</a-avatar>
         <h2 class="profile-name">{{ displayName }}</h2>
         <p class="note">{{ roleText(userStore.currentUser?.userRole) }}</p>
+        <p v-if="!admin" class="note">{{ jobRoleText(userStore.currentUser?.jobRole) }}</p>
         <p class="note">注册于 {{ formatTime(userStore.currentUser?.createTime) }}</p>
       </section>
       <a-form class="paper-panel" layout="vertical" :model="form" @finish="onSubmit">
@@ -91,6 +92,9 @@ onMounted(fill)
         </a-form-item>
         <a-form-item label="角色">
           <a-tag :color="admin ? 'blue' : 'green'">{{ roleText(userStore.currentUser?.userRole) }}</a-tag>
+        </a-form-item>
+        <a-form-item v-if="!admin" label="岗位">
+          <a-tag>{{ jobRoleText(userStore.currentUser?.jobRole) }}</a-tag>
         </a-form-item>
         <a-form-item label="性别" name="gender">
           <a-select v-model:value="form.gender" allow-clear :options="GENDER_OPTIONS" placeholder="请选择性别" />

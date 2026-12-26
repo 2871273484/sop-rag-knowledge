@@ -96,5 +96,6 @@ public final class RagToolContext {
         public boolean rewriteHalted;
         public List<ChatStepVO> steps = new ArrayList<>();
         public Consumer<ChatStepVO> listener;
+        public List<Long> allowedDocumentIds;
     }
 }

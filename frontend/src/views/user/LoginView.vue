@@ -8,6 +8,7 @@ import person from '@iconify-icons/ph/user'
 import arrow from '@iconify-icons/ph/arrow-right'
 import { register } from '../../api/user'
 import { useUserStore } from '../../stores/user'
+import { JOB_ROLE_OPTIONS } from '../../utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +21,7 @@ const formState = reactive({
   userAccount: '',
   userPassword: '',
   checkPassword: '',
+  jobRole: 'operator',
 })
 
 const validateCheckPassword = async (_rule, value) => {
@@ -41,6 +43,9 @@ const rules = computed(() => ({
   checkPassword: [
     { required: !isLogin.value, message: '请确认密码', trigger: 'blur' },
     { validator: validateCheckPassword, trigger: 'blur' },
+  ],
+  jobRole: [
+    { required: !isLogin.value, message: '请选择岗位', trigger: 'change' },
   ],
 }))
 
@@ -70,6 +75,7 @@ async function handleSubmit() {
         userAccount: formState.userAccount.trim(),
         userPassword: formState.userPassword,
         checkPassword: formState.checkPassword,
+        jobRole: formState.jobRole,
       })
       message.success(id != null ? `注册成功，用户ID：${id}` : '注册成功')
       isLogin.value = true
@@ -122,6 +128,15 @@ async function handleSubmit() {
           >
             <template #prefix><Icon :icon="lock" /></template>
           </a-input-password>
+        </a-form-item>
+
+        <a-form-item v-if="!isLogin" name="jobRole" label="岗位">
+          <a-select
+            v-model:value="formState.jobRole"
+            :options="JOB_ROLE_OPTIONS"
+            placeholder="请选择岗位"
+            size="large"
+          />
         </a-form-item>
 
         <a-form-item v-if="!isLogin" name="checkPassword" label="确认密码">

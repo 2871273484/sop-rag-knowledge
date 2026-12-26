@@ -5,12 +5,15 @@ CREATE TABLE IF NOT EXISTS "user" (
     "userAvatar" VARCHAR(1024),
     gender SMALLINT,
     "userRole" VARCHAR(256) NOT NULL DEFAULT '0',
+    "jobRole" VARCHAR(32),
     "userPassword" VARCHAR(512) NOT NULL,
     "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "isDelete" SMALLINT NOT NULL DEFAULT 0,
     CONSTRAINT uni_user_account UNIQUE ("userAccount")
 );
+
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "jobRole" VARCHAR(32);
 
 CREATE TABLE IF NOT EXISTS document (
     id BIGSERIAL PRIMARY KEY,
@@ -81,6 +84,7 @@ CREATE TABLE IF NOT EXISTS faq (
     code VARCHAR(64) NOT NULL,
     question TEXT NOT NULL,
     answer TEXT NOT NULL,
+    "documentCode" VARCHAR(128),
     embedding vector(1024),
     "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -89,6 +93,7 @@ CREATE TABLE IF NOT EXISTS faq (
 );
 
 ALTER TABLE faq ADD COLUMN IF NOT EXISTS "updateTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE faq ADD COLUMN IF NOT EXISTS "documentCode" VARCHAR(128);
 
 CREATE INDEX IF NOT EXISTS idx_faq_embedding ON faq USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
 
@@ -155,6 +160,16 @@ CREATE TABLE IF NOT EXISTS eval_case (
 );
 
 CREATE INDEX IF NOT EXISTS idx_eval_case_category ON eval_case (category);
+
+CREATE TABLE IF NOT EXISTS document_job_role (
+    id BIGSERIAL PRIMARY KEY,
+    "documentId" BIGINT NOT NULL,
+    "jobRole" VARCHAR(32) NOT NULL,
+    "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uni_document_job_role UNIQUE ("documentId", "jobRole")
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_job_role_job ON document_job_role ("jobRole");
 
 CREATE TABLE IF NOT EXISTS eval_run (
     id BIGSERIAL PRIMARY KEY,

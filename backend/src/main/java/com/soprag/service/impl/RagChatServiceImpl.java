@@ -3,6 +3,7 @@ package com.soprag.service.impl;
 import com.soprag.common.ErrorCode;
 import com.soprag.config.RagProperties;
 import com.soprag.exception.BusinessException;
+import com.soprag.model.entity.User;
 import com.soprag.model.vo.chat.ChatAnswerVO;
 import com.soprag.model.vo.chat.ChatCitationVO;
 import com.soprag.model.vo.chat.ChatStepVO;
@@ -17,7 +18,9 @@ import com.soprag.rag.RagLlmClient;
 import com.soprag.rag.RagToolContext;
 import com.soprag.rag.RagTools;
 import com.soprag.rag.RewriteResult;
+import com.soprag.service.DocumentPermissionService;
 import com.soprag.service.RagChatService;
+import com.soprag.service.UserService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -52,6 +55,12 @@ public class RagChatServiceImpl implements RagChatService {
 
     @Resource
     private RagLlmClient ragLlmClient;
+
+    @Resource
+    private UserService userService;
+
+    @Resource
+    private DocumentPermissionService documentPermissionService;
 
     @Override
     public ChatAnswerVO ask(String question, String sessionId, Long userId) {
@@ -92,7 +101,11 @@ public class RagChatServiceImpl implements RagChatService {
         answer.setSessionId(sid);
         answer.setQuestion(normalized);
 
-        FaqHit faqHit = faqTools.match(normalized);
+        User loginUser = userId == null ? null : userService.getById(userId);
+        java.util.Set<String> allowedCodes = documentPermissionService.listVisibleDocumentCodes(loginUser);
+        java.util.List<Long> allowedIds = documentPermissionService.listVisibleDocumentIds(loginUser);
+
+        FaqHit faqHit = faqTools.match(normalized, allowedCodes);
         if (faqHit != null) {
             addStep(answer, emitter, "faq", "FAQ 前置命中",
                     faqHit.getCode() + "，相似度 " + round(faqHit.getScore()) + "，直出标准答案，不走大模型");
@@ -108,6 +121,7 @@ public class RagChatServiceImpl implements RagChatService {
 
         RagToolContext.begin(normalized);
         RagToolContext.State state = RagToolContext.require();
+        state.allowedDocumentIds = allowedIds;
         state.listener = step -> emitExistingStep(answer, emitter, step);
         try {
             return runRetrieveLoop(normalized, sid, userId, answer, emitter);

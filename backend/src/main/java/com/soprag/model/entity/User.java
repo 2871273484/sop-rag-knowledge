@@ -31,6 +31,9 @@ public class User implements Serializable {
     @TableField("\"userRole\"")
     private String userRole;
 
+    @TableField("\"jobRole\"")
+    private String jobRole;
+
     @TableField("\"userPassword\"")
     private String userPassword;
 

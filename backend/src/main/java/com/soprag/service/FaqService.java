@@ -13,6 +13,8 @@ public interface FaqService {
 
     FaqHit findBest(String question);
 
+    FaqHit findBest(String question, java.util.Set<String> allowedDocumentCodes);
+
     Page<FaqVO> listByPage(FaqQueryRequest request);
 
     long addFaq(FaqAddRequest request);

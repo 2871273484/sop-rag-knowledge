@@ -49,13 +49,22 @@ public class FaqServiceImpl implements FaqService {
         for (FaqSeedCatalog.FaqSeed seed : FaqSeedCatalog.seeds()) {
             jdbcTemplate.update(
                     """
-                            INSERT INTO faq (code, question, answer)
-                            VALUES (?, ?, ?)
+                            INSERT INTO faq (code, question, answer, "documentCode")
+                            VALUES (?, ?, ?, ?)
                             ON CONFLICT (code) DO NOTHING
                             """,
                     seed.code(),
                     seed.question(),
-                    seed.answer()
+                    seed.answer(),
+                    seed.documentCode()
+            );
+            jdbcTemplate.update(
+                    """
+                            UPDATE faq SET "documentCode" = ?
+                            WHERE code = ? AND ("documentCode" IS NULL OR "documentCode" = '')
+                            """,
+                    seed.documentCode(),
+                    seed.code()
             );
         }
         embedPending();
@@ -63,14 +72,22 @@ public class FaqServiceImpl implements FaqService {
 
     @Override
     public FaqHit findBest(String question) {
+        return findBest(question, null);
+    }
+
+    @Override
+    public FaqHit findBest(String question, java.util.Set<String> allowedDocumentCodes) {
         ensureReady();
         String normalized = normalize(question);
         if (normalized.isEmpty()) {
             return null;
         }
+        if (allowedDocumentCodes != null && allowedDocumentCodes.isEmpty()) {
+            return null;
+        }
         FaqHit exact = findExact(normalized);
         if (exact != null) {
-            return exact;
+            return visibleFaq(exact, allowedDocumentCodes);
         }
         if (!bgeM3Client.available()) {
             return null;
@@ -79,12 +96,12 @@ public class FaqServiceImpl implements FaqService {
         String literal = VectorLiterals.toDenseLiteral(embedding.getDense());
         List<FaqHit> hits = jdbcTemplate.query(
                 """
-                        SELECT id, code, question, answer,
+                        SELECT id, code, question, answer, "documentCode",
                                1 - (embedding <=> CAST(? AS vector)) AS score
                         FROM faq
                         WHERE "isDelete" = 0 AND embedding IS NOT NULL
                         ORDER BY embedding <=> CAST(? AS vector)
-                        LIMIT 1
+                        LIMIT 8
                         """,
                 (rs, rowNum) -> {
                     FaqHit hit = new FaqHit();
@@ -92,6 +109,7 @@ public class FaqServiceImpl implements FaqService {
                     hit.setCode(rs.getString("code"));
                     hit.setQuestion(rs.getString("question"));
                     hit.setAnswer(rs.getString("answer"));
+                    hit.setDocumentCode(rs.getString("documentCode"));
                     hit.setScore(rs.getDouble("score"));
                     return hit;
                 },
@@ -101,12 +119,17 @@ public class FaqServiceImpl implements FaqService {
         if (hits.isEmpty()) {
             return null;
         }
-        FaqHit best = hits.getFirst();
-        log.info("FAQ 最高相似度: code={}, score={}, question={}", best.getCode(), best.getScore(), best.getQuestion());
-        if (best.getScore() < ragProperties.getFaqThreshold()) {
-            return null;
+        for (FaqHit best : hits) {
+            log.info("FAQ 候选: code={}, score={}, question={}", best.getCode(), best.getScore(), best.getQuestion());
+            if (best.getScore() < ragProperties.getFaqThreshold()) {
+                break;
+            }
+            FaqHit visible = visibleFaq(best, allowedDocumentCodes);
+            if (visible != null) {
+                return visible;
+            }
         }
-        return best;
+        return null;
     }
 
     @Override
@@ -145,6 +168,7 @@ public class FaqServiceImpl implements FaqService {
         faq.setCode(code);
         faq.setQuestion(request.getQuestion().trim());
         faq.setAnswer(request.getAnswer().trim());
+        faq.setDocumentCode(resolveDocumentCode(request.getDocumentCode(), request.getAnswer()));
         faq.setCreateTime(now);
         faq.setUpdateTime(now);
         faq.setIsDelete(0);
@@ -176,6 +200,7 @@ public class FaqServiceImpl implements FaqService {
         faq.setCode(code);
         faq.setQuestion(request.getQuestion().trim());
         faq.setAnswer(request.getAnswer().trim());
+        faq.setDocumentCode(resolveDocumentCode(request.getDocumentCode(), request.getAnswer()));
         faq.setUpdateTime(new Date());
         faqMapper.updateById(faq);
         if (questionChanged) {
@@ -206,6 +231,7 @@ public class FaqServiceImpl implements FaqService {
                 hit.setCode(row.getCode());
                 hit.setQuestion(row.getQuestion());
                 hit.setAnswer(row.getAnswer());
+                hit.setDocumentCode(row.getDocumentCode());
                 hit.setScore(1.0);
                 return hit;
             }
@@ -261,6 +287,7 @@ public class FaqServiceImpl implements FaqService {
         vo.setCode(faq.getCode());
         vo.setQuestion(faq.getQuestion());
         vo.setAnswer(faq.getAnswer());
+        vo.setDocumentCode(faq.getDocumentCode());
         vo.setCreateTime(faq.getCreateTime());
         vo.setUpdateTime(faq.getUpdateTime());
         Boolean embedded = jdbcTemplate.query(
@@ -270,6 +297,31 @@ public class FaqServiceImpl implements FaqService {
         );
         vo.setEmbedded(Boolean.TRUE.equals(embedded));
         return vo;
+    }
+
+    private FaqHit visibleFaq(FaqHit hit, java.util.Set<String> allowedDocumentCodes) {
+        if (hit == null) {
+            return null;
+        }
+        if (allowedDocumentCodes == null) {
+            return hit;
+        }
+        String code = hit.getDocumentCode();
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        return allowedDocumentCodes.contains(code.trim().toUpperCase(java.util.Locale.ROOT)) ? hit : null;
+    }
+
+    private String resolveDocumentCode(String documentCode, String answer) {
+        if (StringUtils.isNotBlank(documentCode)) {
+            return documentCode.trim().toUpperCase(Locale.ROOT);
+        }
+        if (answer == null) {
+            return null;
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("SOP-[A-Z]{2}-\\d{3}").matcher(answer.toUpperCase(Locale.ROOT));
+        return matcher.find() ? matcher.group() : null;
     }
 
     private String normalize(String text) {

@@ -23,6 +23,9 @@ public class Faq implements Serializable {
 
     private String answer;
 
+    @TableField("\"documentCode\"")
+    private String documentCode;
+
     @TableField("\"createTime\"")
     private Date createTime;
 

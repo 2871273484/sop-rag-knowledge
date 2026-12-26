@@ -15,5 +15,7 @@ public class FaqUpdateRequest implements Serializable {
 
     private String answer;
 
+    private String documentCode;
+
     private static final long serialVersionUID = 1L;
 }

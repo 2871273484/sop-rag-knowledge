@@ -28,6 +28,18 @@ export function roleText(value) {
   return '未设置'
 }
 
+export const JOB_ROLE_OPTIONS = [
+  { value: 'hr', label: 'HR' },
+  { value: 'process', label: '工艺工程师' },
+  { value: 'equipment', label: '设备工程师' },
+  { value: 'operator', label: '操作员' },
+]
+
+export function jobRoleText(value) {
+  const found = JOB_ROLE_OPTIONS.find((item) => item.value === value)
+  return found ? found.label : '未设置岗位'
+}
+
 export function cleanParams(params) {
   const result = {}
   Object.entries(params || {}).forEach(([key, value]) => {

@@ -17,6 +17,8 @@ public class UserAddRequest implements Serializable {
 
     private String userRole;
 
+    private String jobRole;
+
     private String userPassword;
 
     private static final long serialVersionUID = 1L;

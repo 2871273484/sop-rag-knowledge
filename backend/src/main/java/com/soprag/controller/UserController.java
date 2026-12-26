@@ -49,7 +49,7 @@ public class UserController {
         if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
-        long result = userService.userRegister(userAccount, userPassword, checkPassword);
+        long result = userService.userRegister(userAccount, userPassword, checkPassword, userRegisterRequest.getJobRole());
         return ResultUtils.success(result);
     }
 
@@ -114,6 +114,7 @@ public class UserController {
                 throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
             }
             userUpdateRequest.setUserRole(null);
+            userUpdateRequest.setJobRole(null);
         }
         boolean result = userService.updateUser(userUpdateRequest);
         return ResultUtils.success(result);

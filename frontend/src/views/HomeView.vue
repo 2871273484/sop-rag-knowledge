@@ -38,7 +38,7 @@ async function refresh() {
   loading.value = true
   const [history, docs] = await Promise.allSettled([
     listChatSessions(5),
-    user.isAdmin ? listDocumentByPage({ current: 1, pageSize: 4 }) : null,
+    listDocumentByPage({ current: 1, pageSize: 4 }),
   ])
   sessionsFailed.value = history.status === 'rejected'
   docsFailed.value = docs.status === 'rejected'
@@ -66,7 +66,7 @@ onMounted(refresh)
         </div>
       </div>
     </section>
-    <div class="recent" :class="{ single: !user.isAdmin }">
+    <div class="recent">
       <section class="surface">
         <header>
           <h2><Icon :icon="clock" />最近会话</h2>
@@ -82,14 +82,15 @@ onMounted(refresh)
           <Icon :icon="diagonal" />
         </button>
       </section>
-      <section v-if="user.isAdmin" class="surface">
+      <section class="surface">
         <header>
           <h2><Icon :icon="book" />最近文档</h2>
           <router-link class="all" to="/document">文档列表 <Icon :icon="arrow" /></router-link>
         </header>
         <a-skeleton v-if="loading" active :title="false" :paragraph="{ rows: 4 }" />
         <button v-else-if="docsFailed" class="empty" @click="refresh">文档加载失败，重试</button>
-        <router-link v-else-if="!documents.length" class="empty" to="/document/parse">上传第一份 SOP <Icon :icon="arrow" /></router-link>
+        <router-link v-else-if="!documents.length && user.isAdmin" class="empty" to="/document/parse">上传第一份 SOP <Icon :icon="arrow" /></router-link>
+        <router-link v-else-if="!documents.length" class="empty" to="/document">当前岗位还没有可见文档 <Icon :icon="arrow" /></router-link>
         <router-link v-for="item in documents" v-else :key="item.id" class="row file" :to="`/document/${item.id}`">
           <span class="file-icon" :class="{ pdf: item.fileType === 'pdf' }"><Icon :icon="item.fileType === 'pdf' ? pdf : doc" width="24" /></span>
           <div class="title">{{ item.title || item.fileName }}<small>{{ [item.documentCode, item.version].filter(Boolean).join(' · ') }}</small></div>

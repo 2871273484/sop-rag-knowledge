@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.io.Serializable;
 import java.util.Date;
+import java.util.List;
 
 @Data
 public class DocumentVO implements Serializable {
@@ -43,6 +44,8 @@ public class DocumentVO implements Serializable {
     private String updateMessage;
 
     private Date createTime;
+
+    private List<String> jobRoles;
 
     private static final long serialVersionUID = 1L;
 }

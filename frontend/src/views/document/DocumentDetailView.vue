@@ -6,9 +6,11 @@ import { getDocument, vectorizeDocument } from '../../api/document'
 import DocumentResultPanel from '../../components/DocumentResultPanel.vue'
 import PageHead from '../../components/PageHead.vue'
 import { formatTime } from '../../utils/format'
+import { useUserStore } from '../../stores/user'
 
 const route = useRoute()
 const router = useRouter()
+const user = useUserStore()
 const loading = ref(false)
 const vectorizing = ref(false)
 const result = ref(null)
@@ -54,17 +56,17 @@ watch(() => route.params.id, fetchDetail)
     >
       <a-button @click="router.push('/document')">返回列表</a-button>
       <a-button
-        v-if="result && (result.vectorStatus === 'failed' || result.vectorStatus === 'pending')"
+        v-if="user.isAdmin && result && (result.vectorStatus === 'failed' || result.vectorStatus === 'pending')"
         :loading="vectorizing"
         @click="handleVectorize"
       >
         重试入库
       </a-button>
-      <a-button type="primary" @click="router.push('/document/parse')">继续上传</a-button>
+      <a-button v-if="user.isAdmin" type="primary" @click="router.push('/document/parse')">继续上传</a-button>
     </PageHead>
 
     <a-spin :spinning="loading">
-      <a-empty v-if="!loading && !result" description="这份文档不存在，或已经被删掉了。" />
+      <a-empty v-if="!loading && !result" description="这份文档不存在，或你没有查看权限。" />
       <DocumentResultPanel v-else-if="result" :result="result" />
     </a-spin>
   </div>

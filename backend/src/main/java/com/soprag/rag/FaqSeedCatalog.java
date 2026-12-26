@@ -70,9 +70,46 @@ public final class FaqSeedCatalog {
     }
 
     private static FaqSeed seed(String code, String question, String answer) {
-        return new FaqSeed(code, question, answer);
+        return new FaqSeed(code, question, answer, documentCodeOf(code));
     }
 
-    public record FaqSeed(String code, String question, String answer) {
+    public static String documentCodeOf(String faqCode) {
+        if (faqCode == null) {
+            return null;
+        }
+        if (faqCode.startsWith("FAQ-RC-")) {
+            return "SOP-RC-001";
+        }
+        if (faqCode.startsWith("FAQ-WB-")) {
+            return "SOP-WB-003";
+        }
+        if (faqCode.startsWith("FAQ-DA-")) {
+            return "SOP-DA-004";
+        }
+        if (faqCode.startsWith("FAQ-DC-")) {
+            return "SOP-DC-002";
+        }
+        if (faqCode.startsWith("FAQ-MK-")) {
+            return "SOP-MK-001";
+        }
+        if (faqCode.startsWith("FAQ-UF-")) {
+            return "SOP-UF-002";
+        }
+        if (faqCode.startsWith("FAQ-ET-")) {
+            return "SOP-ET-001";
+        }
+        if (faqCode.startsWith("FAQ-MD-")) {
+            return "SOP-MD-005";
+        }
+        if (faqCode.startsWith("FAQ-JS-")) {
+            return "SOP-JS-003";
+        }
+        if (faqCode.startsWith("FAQ-FT-")) {
+            return "SOP-FT-006";
+        }
+        return null;
+    }
+
+    public record FaqSeed(String code, String question, String answer, String documentCode) {
     }
 }

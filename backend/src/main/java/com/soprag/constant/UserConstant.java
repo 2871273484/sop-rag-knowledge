@@ -4,7 +4,7 @@ public interface UserConstant {
 
     String USER_LOGIN_STATE = "userLoginState";
 
-    String USER_INFO_CACHE_KEY = "user:info:";
+    String USER_INFO_CACHE_KEY = "user:info:v2:";
 
     long USER_INFO_CACHE_TTL_SECONDS = 1800;
 

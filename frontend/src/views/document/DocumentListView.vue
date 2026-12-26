@@ -4,16 +4,19 @@ import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import { Icon } from '@iconify/vue'
 import upload from '@iconify-icons/ph/cloud-arrow-up'
-import { deleteDocument, listDocumentByPage, vectorizeDocument } from '../../api/document'
+import { deleteDocument, listDocumentByPage, updateDocumentAcl, vectorizeDocument } from '../../api/document'
 import PageHead from '../../components/PageHead.vue'
 import RecordTable from '../../components/RecordTable.vue'
-import { formatTime } from '../../utils/format'
+import { formatTime, JOB_ROLE_OPTIONS } from '../../utils/format'
+import { useUserStore } from '../../stores/user'
 
 const router = useRouter()
+const user = useUserStore()
 const loading = ref(false)
 const documentList = ref([])
 const deleteLoading = reactive({})
 const vectorLoading = reactive({})
+const aclLoading = reactive({})
 
 const vectorStatusLabel = {
   pending: '待向量化',
@@ -48,6 +51,7 @@ const columns = [
   { title: '类型', dataIndex: 'fileType', key: 'fileType', width: 92 },
   { title: '结构块 / 切块', key: 'chunkCount', width: 130 },
   { title: '向量状态', dataIndex: 'vectorStatus', key: 'vectorStatus', width: 114 },
+  { title: '可见岗位', key: 'jobRoles', width: 280 },
   { title: '解析时间', dataIndex: 'createTime', key: 'createTime', width: 160 },
   { title: '操作', key: 'action', width: 142 },
 ]
@@ -104,6 +108,17 @@ async function handleRetry(record) {
   }
 }
 
+async function handleAclChange(record, jobRoles) {
+  aclLoading[record.id] = true
+  try {
+    await updateDocumentAcl(record.id, jobRoles)
+    record.jobRoles = [...jobRoles]
+    message.success('可见岗位已更新')
+  } finally {
+    aclLoading[record.id] = false
+  }
+}
+
 function handleDelete(record) {
   Modal.confirm({
     title: '确认删除',
@@ -133,9 +148,9 @@ onMounted(fetchDocumentList)
   <div>
     <PageHead
       title="文档列表"
-      note="查版本、看原文和入库状态。"
+      :note="user.isAdmin ? '勾选可见岗位，再查版本和入库状态。' : '只显示你岗位能看的 SOP。'"
     >
-      <a-button type="primary" @click="router.push('/document/parse')"><Icon :icon="upload" />上传文档</a-button>
+      <a-button v-if="user.isAdmin" type="primary" @click="router.push('/document/parse')"><Icon :icon="upload" />上传文档</a-button>
     </PageHead>
 
     <div class="search-area">
@@ -171,7 +186,7 @@ onMounted(fetchDocumentList)
       :data-source="documentList"
       :loading="loading"
       :pagination="pagination"
-      :scroll="{ x: 855 }"
+      :scroll="{ x: 1135 }"
       @change="handleTableChange"
     >
       <template #bodyCell="{ column, record }">
@@ -190,6 +205,19 @@ onMounted(fetchDocumentList)
         <template v-else-if="column.key === 'chunkCount'">
           {{ record.blockCount ?? '—' }} / {{ record.chunkCount || 0 }}
         </template>
+        <template v-else-if="column.key === 'jobRoles'">
+          <a-checkbox-group
+            v-if="user.isAdmin"
+            :value="record.jobRoles || []"
+            :disabled="aclLoading[record.id]"
+            @change="(values) => handleAclChange(record, values)"
+          >
+            <a-checkbox v-for="item in JOB_ROLE_OPTIONS" :key="item.value" :value="item.value">
+              {{ item.label }}
+            </a-checkbox>
+          </a-checkbox-group>
+          <span v-else>{{ (record.jobRoles || []).map((role) => JOB_ROLE_OPTIONS.find((item) => item.value === role)?.label || role).join('、') || '未授权' }}</span>
+        </template>
         <template v-else-if="column.key === 'createTime'">
           {{ formatTime(record.createTime) }}
         </template>
@@ -198,7 +226,7 @@ onMounted(fetchDocumentList)
             详情
           </a-button>
           <a-button
-            v-if="needsRetry(record)"
+            v-if="user.isAdmin && needsRetry(record)"
             type="link"
             size="small"
             :loading="vectorLoading[record.id]"
@@ -207,6 +235,7 @@ onMounted(fetchDocumentList)
             重试入库
           </a-button>
           <a-button
+            v-if="user.isAdmin"
             type="link"
             size="small"
             danger

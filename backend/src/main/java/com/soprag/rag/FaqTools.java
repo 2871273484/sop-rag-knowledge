@@ -29,4 +29,8 @@ public class FaqTools {
     public FaqHit match(String question) {
         return faqService.findBest(question);
     }
+
+    public FaqHit match(String question, java.util.Set<String> allowedDocumentCodes) {
+        return faqService.findBest(question, allowedDocumentCodes);
+    }
 }

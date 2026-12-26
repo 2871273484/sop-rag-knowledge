@@ -16,6 +16,8 @@ public class FaqVO implements Serializable {
 
     private String answer;
 
+    private String documentCode;
+
     private Boolean embedded;
 
     private Date createTime;

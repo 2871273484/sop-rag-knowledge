@@ -20,6 +20,8 @@ public class UserVO implements Serializable {
 
     private String userRole;
 
+    private String jobRole;
+
     private Date createTime;
 
     private Date updateTime;

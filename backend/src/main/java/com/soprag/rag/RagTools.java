@@ -126,8 +126,8 @@ public class RagTools {
     }
 
     public RetrieveResultVO retrieveHits(String query) {
-        RetrieveResultVO result = hybridRetrieveService.retrieve(query);
         RagToolContext.State state = RagToolContext.require();
+        RetrieveResultVO result = hybridRetrieveService.retrieve(query, state.allowedDocumentIds);
         state.currentQuery = query;
         state.lastRetrieve = result;
         state.hits = result.getHits() == null ? List.of() : result.getHits();

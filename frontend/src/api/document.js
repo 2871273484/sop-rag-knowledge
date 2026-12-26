@@ -28,3 +28,7 @@ export function vectorizeDocument(id) {
 export function vectorizeAllDocuments() {
   return request.post('/document/vectorize/all', {}, { timeout: 600000 })
 }
+
+export function updateDocumentAcl(id, jobRoles) {
+  return request.post('/document/acl', { id, jobRoles })
+}

@@ -21,7 +21,13 @@ public interface DocumentService extends IService<Document> {
 
     ParsedDocumentVO getParsedDocument(long id);
 
+    ParsedDocumentVO getParsedDocument(long id, User loginUser);
+
     Page<DocumentVO> listDocumentByPage(DocumentQueryRequest queryRequest);
 
+    Page<DocumentVO> listDocumentByPage(DocumentQueryRequest queryRequest, User loginUser);
+
     boolean deleteDocument(long id);
+
+    void updateAcl(long id, java.util.List<String> jobRoles);
 }

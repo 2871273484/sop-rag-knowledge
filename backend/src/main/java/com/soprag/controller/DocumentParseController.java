@@ -53,18 +53,30 @@ public class DocumentParseController {
     }
 
     @GetMapping("/get")
-    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<ParsedDocumentVO> getDocument(@RequestParam Long id) {
+    @AuthCheck
+    public BaseResponse<ParsedDocumentVO> getDocument(@RequestParam Long id, HttpServletRequest request) {
         if (id == null || id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "文档编号无效");
         }
-        return ResultUtils.success(documentService.getParsedDocument(id));
+        User loginUser = userService.getLoginUser(request);
+        return ResultUtils.success(documentService.getParsedDocument(id, loginUser));
     }
 
     @GetMapping("/list/page")
+    @AuthCheck
+    public BaseResponse<Page<DocumentVO>> listDocumentByPage(DocumentQueryRequest queryRequest, HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        return ResultUtils.success(documentService.listDocumentByPage(queryRequest, loginUser));
+    }
+
+    @PostMapping("/acl")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Page<DocumentVO>> listDocumentByPage(DocumentQueryRequest queryRequest) {
-        return ResultUtils.success(documentService.listDocumentByPage(queryRequest));
+    public BaseResponse<Boolean> updateAcl(@RequestBody com.soprag.model.dto.document.DocumentAclRequest request) {
+        if (request == null || request.getId() == null || request.getId() <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文档编号无效");
+        }
+        documentService.updateAcl(request.getId(), request.getJobRoles());
+        return ResultUtils.success(true);
     }
 
     @PostMapping("/delete")

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soprag.common.ErrorCode;
 import com.soprag.config.PasswordHasher;
+import com.soprag.constant.JobRoleConstant;
 import com.soprag.exception.BusinessException;
 import com.soprag.mapper.UserMapper;
 import com.soprag.model.dto.user.UserAddRequest;
@@ -47,7 +48,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private PasswordHasher passwordHasher;
 
     @Override
-    public long userRegister(String userAccount, String userPassword, String checkPassword) {
+    public long userRegister(String userAccount, String userPassword, String checkPassword, String jobRole) {
         if (StringUtils.isAnyBlank(userAccount, userPassword, checkPassword)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数为空");
         }
@@ -71,6 +72,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             user.setUserAccount(userAccount);
             user.setUserPassword(passwordHasher.encode(userPassword));
             user.setUserRole("0");
+            user.setJobRole(normalizeJobRole(jobRole, true));
             boolean saveResult = this.save(user);
             if (!saveResult) {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "注册失败，数据库错误");
@@ -129,6 +131,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (StringUtils.isBlank(user.getUserRole())) {
             user.setUserRole("0");
         }
+        applyJobRole(user, request.getUserRole(), request.getJobRole(), true);
         boolean saveResult = this.save(user);
         if (!saveResult) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "添加失败，数据库错误");
@@ -141,8 +144,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (request == null || request.getId() == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
+        User existing = this.getById(request.getId());
+        if (existing == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "用户不存在");
+        }
         User user = new User();
         BeanUtils.copyProperties(request, user);
+        String nextRole = StringUtils.isNotBlank(request.getUserRole()) ? request.getUserRole() : existing.getUserRole();
+        applyJobRole(user, nextRole, request.getJobRole() == null ? existing.getJobRole() : request.getJobRole(), false);
         if (StringUtils.isNotBlank(request.getUserPassword())) {
             if (request.getUserPassword().length() < 8) {
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户密码过短");
@@ -298,5 +307,31 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     private String buildUserCacheKey(long id) {
         return USER_INFO_CACHE_KEY + id;
+    }
+
+    private void applyJobRole(User user, String userRole, String jobRole, boolean requiredForUser) {
+        if (isAdminRole(userRole)) {
+            user.setJobRole(null);
+            return;
+        }
+        user.setJobRole(normalizeJobRole(jobRole, requiredForUser));
+    }
+
+    private String normalizeJobRole(String jobRole, boolean required) {
+        String normalized = JobRoleConstant.normalize(jobRole);
+        if (normalized != null) {
+            return normalized;
+        }
+        if (StringUtils.isBlank(jobRole) && !required) {
+            return JobRoleConstant.OPERATOR;
+        }
+        if (StringUtils.isBlank(jobRole)) {
+            return JobRoleConstant.OPERATOR;
+        }
+        throw new BusinessException(ErrorCode.PARAMS_ERROR, "请选择岗位");
+    }
+
+    private boolean isAdminRole(String userRole) {
+        return ADMIN_ROLE.equals(userRole) || "1".equals(userRole) || "admin".equals(userRole);
     }
 }

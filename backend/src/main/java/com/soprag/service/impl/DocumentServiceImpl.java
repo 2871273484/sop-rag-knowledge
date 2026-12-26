@@ -19,6 +19,7 @@ import com.soprag.model.vo.parse.ParsedBlockVO;
 import com.soprag.model.vo.parse.ParsedDocumentVO;
 import com.soprag.service.DocumentBlockService;
 import com.soprag.service.DocumentParseService;
+import com.soprag.service.DocumentPermissionService;
 import com.soprag.service.DocumentService;
 import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
@@ -54,6 +55,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
     @Resource
     private JdbcTemplate jdbcTemplate;
+
+    @Resource
+    private DocumentPermissionService documentPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -106,6 +110,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "解析结果保存失败");
         }
         saveBlocks(document.getId(), parsed.getBlocks());
+        documentPermissionService.grantDefaultRoles(document.getId(), document.getDocumentCode(), existing == null);
         Document stored = this.getById(document.getId());
         parsed.setId(document.getId());
         parsed.setFileSize(fileSize);
@@ -117,12 +122,20 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
     @Override
     public ParsedDocumentVO getParsedDocument(long id) {
+        return getParsedDocument(id, null);
+    }
+
+    @Override
+    public ParsedDocumentVO getParsedDocument(long id, User loginUser) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         Document document = this.getById(id);
         if (document == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+        }
+        if (loginUser != null && !documentPermissionService.canAccess(loginUser, id)) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "没有该文档的查看权限");
         }
         List<DocumentBlock> blocks = documentBlockService.list(new LambdaQueryWrapper<DocumentBlock>()
                 .eq(DocumentBlock::getDocumentId, id)
@@ -133,6 +146,11 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
     @Override
     public Page<DocumentVO> listDocumentByPage(DocumentQueryRequest queryRequest) {
+        return listDocumentByPage(queryRequest, null);
+    }
+
+    @Override
+    public Page<DocumentVO> listDocumentByPage(DocumentQueryRequest queryRequest, User loginUser) {
         long current = 1;
         long size = 10;
         if (queryRequest != null) {
@@ -140,6 +158,15 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             size = queryRequest.getPageSize() <= 0 ? 10 : Math.min(queryRequest.getPageSize(), 50);
         }
         LambdaQueryWrapper<Document> wrapper = new LambdaQueryWrapper<>();
+        if (loginUser != null && !documentPermissionService.isAdmin(loginUser)) {
+            List<Long> visibleIds = documentPermissionService.listVisibleDocumentIds(loginUser);
+            if (visibleIds == null || visibleIds.isEmpty()) {
+                Page<DocumentVO> empty = new PageDTO<>(current, size, 0);
+                empty.setRecords(List.of());
+                return empty;
+            }
+            wrapper.in(Document::getId, visibleIds);
+        }
         wrapper.select(
                 Document::getId,
                 Document::getFileName,
@@ -192,7 +219,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         }
         documentBlockService.remove(new LambdaQueryWrapper<DocumentBlock>().eq(DocumentBlock::getDocumentId, id));
         jdbcTemplate.update("UPDATE document_chunk SET \"isDelete\" = 1 WHERE \"documentId\" = ?", id);
+        documentPermissionService.deleteByDocumentId(id);
         return this.removeById(id);
+    }
+
+    @Override
+    public void updateAcl(long id, List<String> jobRoles) {
+        documentPermissionService.replaceJobRoles(id, jobRoles);
     }
 
     private void saveBlocks(Long documentId, List<ParsedBlockVO> blocks) {
@@ -271,6 +304,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         vo.setFileHash(document.getFileHash());
         vo.setUpdateMessage(document.getUpdateMessage());
         vo.setCreateTime(document.getCreateTime());
+        vo.setJobRoles(documentPermissionService.listJobRoles(document.getId()));
         return vo;
     }
 

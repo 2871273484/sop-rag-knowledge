@@ -63,7 +63,7 @@ const router = createRouter({
         {
           path: 'document',
           component: () => import('../views/document/DocumentListView.vue'),
-          meta: { title: '文档列表', admin: true },
+          meta: { title: '文档列表' },
         },
         {
           path: 'document/parse',
@@ -78,7 +78,7 @@ const router = createRouter({
         {
           path: 'document/:id',
           component: () => import('../views/document/DocumentDetailView.vue'),
-          meta: { title: '文档详情', admin: true },
+          meta: { title: '文档详情' },
         },
         {
           path: 'admin/user',

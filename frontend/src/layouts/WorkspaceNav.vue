@@ -19,9 +19,10 @@ const user = useUserStore()
 const groups = [
   { title: '工作空间', links: [
     ['/', '首页', house], ['/chat', 'SOP 问答', chat], ['/retrieve', '混合检索', search],
+    ['/document', '文档列表', files],
   ] },
   { title: '知识库', admin: true, links: [
-    ['/document', '文档列表', files], ['/document/parse', '文档解析', filePlus],
+    ['/document/parse', '文档解析', filePlus],
     ['/document/update', '文档更新', sync], ['/faq', 'FAQ 管理', chats],
   ] },
   { title: '管理', admin: true, links: [

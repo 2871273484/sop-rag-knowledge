@@ -13,5 +13,7 @@ public class FaqHit {
 
     private String answer;
 
+    private String documentCode;
+
     private double score;
 }
