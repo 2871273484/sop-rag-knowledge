@@ -1,9 +1,53 @@
+<p align="center">
+  <img src="docs/images/logo.svg" width="72" alt="Positive" />
+</p>
+
 # SOP 智能问答系统
 
-封装一厂 SOP 知识库：上传 Word/PDF 后解析、父子切块，写入 BGE-M3 稠密和稀疏向量。提问走 FAQ 前置，未命中再做双向量混合检索、RRF、Reranker 精排，然后评估、改写和生成。SOP 改完后放到 `docs/sop-inbox`，由单独的文档更新接口扫描；夜间 2 点也会自动跑。更新时先删旧 chunk 和向量，再重新解析入库。
+封装一厂 SOP 知识库。上传 Word/PDF 后解析、父子切块，写入 BGE-M3 稠密和稀疏向量。提问先走 FAQ，未命中再做混合检索、精排、评估、改写和生成。
+
+![首页](docs/images/home.png)
 
 - `backend`：Spring Boot 3.5.16 + Java 21
 - `frontend`：Vue 3 + Vite
+- 开发地址：`http://localhost:5173`
+
+## 界面
+
+登录页用海边插画。登录后从首页直接提问，也能进问答、检索和文档列表。
+
+![登录](docs/images/login.png)
+
+FAQ 命中会直接给出标准答案，并标出来源编号。
+
+![SOP 问答](docs/images/chat.png)
+
+混合检索会跑稠密、稀疏、RRF 和精排，页面展示 Top5 原文。
+
+![混合检索](docs/images/retrieve.png)
+
+文档列表只显示当前岗位能看的 SOP。
+
+![文档列表](docs/images/documents.png)
+
+## 问答链路
+
+```mermaid
+flowchart LR
+  Q[提问] --> FAQ{FAQ 相似度 ≥ 0.95}
+  FAQ -->|命中| A[直出标准答案]
+  FAQ -->|未命中| M[对话记忆补全]
+  M --> R[稠密 + 稀疏检索]
+  R --> F[RRF 融合]
+  F --> K[Reranker 精排]
+  K --> E{Top5 至少 3 条相关}
+  E -->|通过| G[生成并核对引用]
+  E -->|不足| W[改写，最多 2 轮]
+  W --> R
+  E -->|仍不足| X[拒答并返回摘要]
+```
+
+SOP 改完后放到 `docs/sop-inbox`，由文档更新接口扫描；夜间 2 点也会自动跑。更新时先删旧 chunk 和向量，再重新解析入库。
 
 ## 配置
 
@@ -29,6 +73,8 @@ docker compose up -d
 Langfuse 登录地址：`http://localhost:3000`。本地项目、API Key 和登录账号写在已被忽略的 `.env` 里，对应 `LANGFUSE_INIT_*`。仓库里的 `.env.example` 只留占位。
 
 管理员问答后，回答下方会出现 Trace 条，点进去能看 FAQ、检索、评估、改写、生成各节点的输入输出和耗时。Langfuse 挂了不影响问答。
+
+![Langfuse Trace](docs/images/langfuse.png)
 
 ELK 用来查后端日志和堆栈。Kibana 地址：`http://localhost:5601`。本机开发关闭了 Elasticsearch 登录，只绑定 `127.0.0.1`。后端会把日志写到 `backend/logs/backend.log`，同时用 TCP 送到 Logstash `localhost:5044`。Logstash 或 Kibana 挂了不影响问答。第一次起来后执行：
 
