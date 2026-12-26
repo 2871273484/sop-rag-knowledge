@@ -28,6 +28,9 @@ public class ChatMessage implements Serializable {
 
     private String route;
 
+    @TableField("\"traceId\"")
+    private String traceId;
+
     @TableField("\"createTime\"")
     private Date createTime;
 

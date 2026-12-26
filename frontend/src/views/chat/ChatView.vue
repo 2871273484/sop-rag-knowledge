@@ -9,8 +9,10 @@ import { chatEntry, examples } from '../../stores/chatEntry'
 import { listChatSessions, loadChatHistory, streamChat } from '../../api/chat'
 import PageHead from '../../components/PageHead.vue'
 import { formatTime } from '../../utils/format'
+import { useUserStore } from '../../stores/user'
 
 const SESSION_KEY = 'sop-rag-chat-session'
+const userStore = useUserStore()
 
 const question = ref('')
 const sessionId = ref('')
@@ -24,6 +26,8 @@ const evalItems = ref([])
 const citationWarning = ref('')
 const route = ref('')
 const refused = ref(false)
+const traceId = ref('')
+const traceUrl = ref('')
 const sourceOpen = ref(false)
 const sourceHit = ref(null)
 const detailOpen = ref(false)
@@ -52,6 +56,7 @@ const sourceActions = computed(() => {
   return []
 })
 const hasDetails = computed(() => steps.value.length || evalItems.value.length || citations.value.length)
+const showTrace = computed(() => userStore.isAdmin && Boolean(traceUrl.value))
 const answerParts = computed(() => splitAnswer(answer.value))
 const pastTurns = computed(() => {
   if (!answer.value || !turns.value.length) {
@@ -92,6 +97,8 @@ async function handleAsk() {
   citationWarning.value = ''
   route.value = ''
   refused.value = false
+  traceId.value = ''
+  traceUrl.value = ''
   detailOpen.value = false
   try {
     await streamChat(
@@ -114,13 +121,15 @@ async function handleAsk() {
           citations.value = payload.citations || citations.value
           evalItems.value = payload.evalItems || []
           citationWarning.value = payload.citationWarning || ''
+          traceId.value = payload.traceId || ''
+          traceUrl.value = payload.traceUrl || ''
           if (!answer.value) {
             answer.value = payload.answer || ''
           }
           turns.value = [
             ...turns.value,
             { role: 'user', content: text },
-            { role: 'assistant', content: answer.value, route: route.value },
+            { role: 'assistant', content: answer.value, route: route.value, traceId: traceId.value, traceUrl: traceUrl.value },
           ]
         },
         onError(err) {
@@ -159,6 +168,8 @@ function resetLiveAnswer() {
   citationWarning.value = ''
   route.value = ''
   refused.value = false
+  traceId.value = ''
+  traceUrl.value = ''
 }
 
 function startNewChat() {
@@ -187,12 +198,16 @@ async function restoreSession(id) {
       role: item.role,
       content: item.content,
       route: item.route,
+      traceId: item.traceId,
+      traceUrl: item.traceUrl,
     }))
     const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant')
     if (lastAssistant) {
       answer.value = lastAssistant.content || ''
       route.value = lastAssistant.route || ''
       refused.value = lastAssistant.route === 'refuse'
+      traceId.value = lastAssistant.traceId || ''
+      traceUrl.value = lastAssistant.traceUrl || ''
     }
   } catch {
     sessionStorage.removeItem(SESSION_KEY)
@@ -311,6 +326,9 @@ function sourceLabel(hit) {
       <div v-for="(turn, index) in pastTurns" :key="'turn-' + index" class="turn-card" :class="turn.role">
         <div v-if="turn.role !== 'user'" class="turn-head"><img src="/positive.svg" width="23" alt="" /> Positive</div>
         <div class="turn-body">{{ turn.content }}</div>
+        <div v-if="userStore.isAdmin && turn.role !== 'user' && turn.traceUrl" class="trace-bar">
+          <a :href="turn.traceUrl" target="_blank" rel="noreferrer">查看 Trace</a>
+        </div>
       </div>
 
       <div v-if="pendingQuestion" class="turn-card user">
@@ -360,6 +378,10 @@ function sourceLabel(hit) {
 
         <div v-if="hasDetails" class="detail-bar">
           <a-button type="link" @click="detailOpen = true">查看检索详情</a-button>
+        </div>
+        <div v-if="showTrace" class="trace-bar">
+          <a :href="traceUrl" target="_blank" rel="noreferrer">查看 Trace</a>
+          <span>看这次问答的节点耗时</span>
         </div>
       </div>
     </div>
@@ -623,6 +645,25 @@ h4 + pre {
 
 .detail-bar {
   margin-top: 4px;
+}
+
+.trace-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 13px;
+}
+
+.trace-bar a {
+  color: var(--teal);
+  font-weight: 650;
+}
+
+.trace-bar span {
+  color: var(--muted);
 }
 
 .detail-bar :deep(.ant-btn-link) {

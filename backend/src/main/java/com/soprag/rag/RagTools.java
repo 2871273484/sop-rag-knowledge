@@ -26,6 +26,9 @@ public class RagTools {
     @Resource
     private RagProperties ragProperties;
 
+    @Resource
+    private RagTraceService ragTraceService;
+
     @Tool(description = "检索 SOP 知识库，返回双向量混合检索、RRF 融合和 Reranker 精排后的 Top5 片段及分数")
     public String retrieveSop(
             @ToolParam(description = "检索查询，首轮用用户原问题，改写后用新查询") String query,
@@ -127,7 +130,9 @@ public class RagTools {
 
     public RetrieveResultVO retrieveHits(String query) {
         RagToolContext.State state = RagToolContext.require();
-        RetrieveResultVO result = hybridRetrieveService.retrieve(query, state.allowedDocumentIds);
+        RetrieveResultVO result = ragTraceService.observe("retrieve", "retriever",
+                query,
+                () -> hybridRetrieveService.retrieve(query, state.allowedDocumentIds));
         state.currentQuery = query;
         state.lastRetrieve = result;
         state.hits = result.getHits() == null ? List.of() : result.getHits();
@@ -138,7 +143,9 @@ public class RagTools {
     }
 
     public EvalResult evaluateHits(String question, List<RetrieveHitVO> hits) {
-        EvalResult result = ragJudgeService.evaluate(question, hits);
+        EvalResult result = ragTraceService.observe("evaluate", "evaluator",
+                question,
+                () -> ragJudgeService.evaluate(question, hits));
         RagToolContext.State state = RagToolContext.require();
         state.lastEval = result;
         state.evaluatedSeq = state.retrieveSeq;
@@ -165,7 +172,13 @@ public class RagTools {
             }
         }
         String history = state == null ? "" : state.history;
-        return ragJudgeService.rewrite(asked, recalled, failReason, history);
+        String rewriteQuestion = asked;
+        String rewriteSnippets = recalled;
+        String rewriteReason = failReason;
+        String rewriteHistory = history;
+        return ragTraceService.observe("rewrite", "span",
+                rewriteQuestion,
+                () -> ragJudgeService.rewrite(rewriteQuestion, rewriteSnippets, rewriteReason, rewriteHistory));
     }
 
     public String formatHits(List<RetrieveHitVO> hits) {

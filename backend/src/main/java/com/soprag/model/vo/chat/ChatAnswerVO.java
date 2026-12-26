@@ -40,5 +40,9 @@ public class ChatAnswerVO implements Serializable {
 
     private List<ChatCitationVO> citations = new ArrayList<>();
 
+    private String traceId;
+
+    private String traceUrl;
+
     private static final long serialVersionUID = 1L;
 }

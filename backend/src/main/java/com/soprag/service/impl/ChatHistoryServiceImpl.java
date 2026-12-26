@@ -8,6 +8,7 @@ import com.soprag.model.entity.ChatSession;
 import com.soprag.model.vo.chat.ChatHistoryMessageVO;
 import com.soprag.model.vo.chat.ChatHistoryVO;
 import com.soprag.model.vo.chat.ChatSessionVO;
+import com.soprag.rag.RagTraceService;
 import com.soprag.service.ChatHistoryService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -33,12 +34,22 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
     @Resource
     private ChatMessageMapper chatMessageMapper;
 
+    @Resource
+    private RagTraceService ragTraceService;
+
     @Override
     @Async("chatPersistExecutor")
     @Transactional(rollbackFor = Exception.class)
     public void persistTurnAsync(String sessionId, Long userId, String question, String answer, String route) {
+        persistTurnAsync(sessionId, userId, question, answer, route, null);
+    }
+
+    @Override
+    @Async("chatPersistExecutor")
+    @Transactional(rollbackFor = Exception.class)
+    public void persistTurnAsync(String sessionId, Long userId, String question, String answer, String route, String traceId) {
         try {
-            persistTurn(sessionId, userId, question, answer, route);
+            persistTurn(sessionId, userId, question, answer, route, traceId);
         } catch (Exception e) {
             log.warn("异步写入对话历史失败: {}", e.getMessage());
         }
@@ -47,6 +58,12 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void persistTurn(String sessionId, Long userId, String question, String answer, String route) {
+        persistTurn(sessionId, userId, question, answer, route, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void persistTurn(String sessionId, Long userId, String question, String answer, String route, String traceId) {
         if (sessionId == null || sessionId.isBlank()) {
             return;
         }
@@ -71,8 +88,8 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
             session.setUpdateTime(now);
             chatSessionMapper.updateById(session);
         }
-        insertMessage(sessionId, userId, "user", question, null, now);
-        insertMessage(sessionId, userId, "assistant", answer, route, now);
+        insertMessage(sessionId, userId, "user", question, null, null, now);
+        insertMessage(sessionId, userId, "assistant", answer, route, traceId, now);
     }
 
     @Override
@@ -96,6 +113,11 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
 
     @Override
     public ChatHistoryVO loadHistory(Long userId, String sessionId) {
+        return loadHistory(userId, sessionId, false);
+    }
+
+    @Override
+    public ChatHistoryVO loadHistory(Long userId, String sessionId, boolean includeTrace) {
         ChatHistoryVO vo = new ChatHistoryVO();
         vo.setSessionId(sessionId);
         if (sessionId == null || sessionId.isBlank()) {
@@ -119,6 +141,10 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
             item.setContent(row.getContent());
             item.setRoute(row.getRoute());
             item.setCreateTime(row.getCreateTime());
+            if (includeTrace && row.getTraceId() != null && !row.getTraceId().isBlank()) {
+                item.setTraceId(row.getTraceId());
+                item.setTraceUrl(ragTraceService.traceUrl(row.getTraceId()));
+            }
             vo.getMessages().add(item);
         }
         return vo;
@@ -161,13 +187,14 @@ public class ChatHistoryServiceImpl implements ChatHistoryService {
                 .last("LIMIT 1"));
     }
 
-    private void insertMessage(String sessionId, Long userId, String role, String content, String route, Date now) {
+    private void insertMessage(String sessionId, Long userId, String role, String content, String route, String traceId, Date now) {
         ChatMessage message = new ChatMessage();
         message.setSessionId(sessionId);
         message.setUserId(userId);
         message.setRole(role);
         message.setContent(content == null ? "" : content);
         message.setRoute(route);
+        message.setTraceId(traceId);
         message.setCreateTime(now);
         chatMessageMapper.insert(message);
     }

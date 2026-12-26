@@ -11,6 +11,7 @@ import com.soprag.exception.BusinessException;
 import com.soprag.model.vo.retrieve.RetrieveHitVO;
 import com.soprag.model.vo.retrieve.RetrieveResultVO;
 import com.soprag.retrieve.ChunkHit;
+import com.soprag.rag.RagTraceService;
 import com.soprag.service.HybridRetrieveService;
 import jakarta.annotation.Resource;
 import org.springframework.beans.BeanUtils;
@@ -53,6 +54,9 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
     @Resource
     private RetrieveProperties retrieveProperties;
 
+    @Resource
+    private RagTraceService ragTraceService;
+
     @Override
     public RetrieveResultVO retrieve(String query) {
         return retrieve(query, null);
@@ -79,32 +83,51 @@ public class HybridRetrieveServiceImpl implements HybridRetrieveService {
             return result;
         }
 
-        long embedStart = System.currentTimeMillis();
-        DualEmbedding embedding = bgeM3Client.embed(List.of(normalized)).getFirst();
-        result.setEmbedMs(System.currentTimeMillis() - embedStart);
+        DualEmbedding embedding = ragTraceService.observe("embedding", "embedding", normalized, () -> {
+            long embedStart = System.currentTimeMillis();
+            DualEmbedding encoded = bgeM3Client.embed(List.of(normalized)).getFirst();
+            result.setEmbedMs(System.currentTimeMillis() - embedStart);
+            return encoded;
+        });
 
-        long denseStart = System.currentTimeMillis();
-        List<ChunkHit> denseHits = searchDense(embedding, documentIds);
-        result.setDenseMs(System.currentTimeMillis() - denseStart);
-        result.setDenseHits(toVoList(denseHits));
+        List<ChunkHit> denseHits = ragTraceService.observe("dense", "retriever", normalized, () -> {
+            long denseStart = System.currentTimeMillis();
+            List<ChunkHit> hits = searchDense(embedding, documentIds);
+            result.setDenseMs(System.currentTimeMillis() - denseStart);
+            result.setDenseHits(toVoList(hits));
+            return hits;
+        });
 
-        long sparseStart = System.currentTimeMillis();
-        List<ChunkHit> sparseHits = searchSparse(embedding, documentIds);
-        result.setSparseMs(System.currentTimeMillis() - sparseStart);
-        result.setSparseHits(toVoList(sparseHits));
+        List<ChunkHit> sparseHits = ragTraceService.observe("sparse", "retriever", normalized, () -> {
+            long sparseStart = System.currentTimeMillis();
+            List<ChunkHit> hits = searchSparse(embedding, documentIds);
+            result.setSparseMs(System.currentTimeMillis() - sparseStart);
+            result.setSparseHits(toVoList(hits));
+            return hits;
+        });
 
-        long rrfStart = System.currentTimeMillis();
-        List<ChunkHit> fused = rrfFuse(denseHits, sparseHits);
-        result.setRrfMs(System.currentTimeMillis() - rrfStart);
-        result.setRrfHits(toVoList(fused));
+        List<ChunkHit> fused = ragTraceService.observe("rrf", "span",
+                Map.of("dense", denseHits.size(), "sparse", sparseHits.size()),
+                () -> {
+                    long rrfStart = System.currentTimeMillis();
+                    List<ChunkHit> fusedHits = rrfFuse(denseHits, sparseHits);
+                    result.setRrfMs(System.currentTimeMillis() - rrfStart);
+                    result.setRrfHits(toVoList(fusedHits));
+                    return fusedHits;
+                });
 
         List<ChunkHit> candidates = fused.stream()
                 .limit(Math.max(retrieveProperties.getRerankCandidates(), retrieveProperties.getFinalTopK()))
                 .collect(Collectors.toCollection(ArrayList::new));
 
-        long rerankStart = System.currentTimeMillis();
-        List<ChunkHit> ranked = rerank(normalized, candidates, result);
-        result.setRerankMs(System.currentTimeMillis() - rerankStart);
+        List<ChunkHit> ranked = ragTraceService.observe("rerank", "span",
+                Map.of("query", normalized, "candidates", candidates.size()),
+                () -> {
+                    long rerankStart = System.currentTimeMillis();
+                    List<ChunkHit> rankedHits = rerank(normalized, candidates, result);
+                    result.setRerankMs(System.currentTimeMillis() - rerankStart);
+                    return rankedHits;
+                });
 
         List<ChunkHit> top = ranked.stream()
                 .limit(retrieveProperties.getFinalTopK())

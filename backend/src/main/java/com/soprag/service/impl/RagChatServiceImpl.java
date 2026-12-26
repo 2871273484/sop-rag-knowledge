@@ -17,6 +17,7 @@ import com.soprag.rag.RagJudgeService;
 import com.soprag.rag.RagLlmClient;
 import com.soprag.rag.RagToolContext;
 import com.soprag.rag.RagTools;
+import com.soprag.rag.RagTraceService;
 import com.soprag.rag.RewriteResult;
 import com.soprag.service.DocumentPermissionService;
 import com.soprag.service.RagChatService;
@@ -62,6 +63,9 @@ public class RagChatServiceImpl implements RagChatService {
     @Resource
     private DocumentPermissionService documentPermissionService;
 
+    @Resource
+    private RagTraceService ragTraceService;
+
     @Override
     public ChatAnswerVO ask(String question, String sessionId, Long userId) {
         return run(question, sessionId, userId, null);
@@ -70,8 +74,9 @@ public class RagChatServiceImpl implements RagChatService {
     @Override
     public SseEmitter stream(String question, String sessionId, Long userId) {
         SseEmitter emitter = new SseEmitter(300_000L);
+        var traceContext = ragTraceService.currentContext();
         streamExecutor.execute(() -> {
-            try {
+            try (var ignored = ragTraceService.restore(traceContext)) {
                 ChatAnswerVO answer = run(question, sessionId, userId, emitter);
                 emitter.send(SseEmitter.event().name("cite").data(answer.getCitations()));
                 emitter.send(SseEmitter.event().name("done").data(answer));
@@ -105,34 +110,48 @@ public class RagChatServiceImpl implements RagChatService {
         java.util.Set<String> allowedCodes = documentPermissionService.listVisibleDocumentCodes(loginUser);
         java.util.List<Long> allowedIds = documentPermissionService.listVisibleDocumentIds(loginUser);
 
-        FaqHit faqHit = faqTools.match(normalized, allowedCodes);
-        if (faqHit != null) {
-            addStep(answer, emitter, "faq", "FAQ 前置命中",
-                    faqHit.getCode() + "，相似度 " + round(faqHit.getScore()) + "，直出标准答案，不走大模型");
-            answer.setRoute("faq");
-            answer.setFaqCode(faqHit.getCode());
-            answer.setFaqScore(faqHit.getScore());
-            answer.setAnswer(faqHit.getAnswer() + "\n来源：" + faqHit.getCode());
-            chatMemoryService.append(sid, userId, normalized, answer.getAnswer(), answer.getRoute());
-            emitAnswer(emitter, answer.getAnswer());
-            return answer;
-        }
-        addStep(answer, emitter, "faq", "FAQ 未命中", "最高相似度低于 0.95，进入检索编排");
-
-        RagToolContext.begin(normalized);
-        RagToolContext.State state = RagToolContext.require();
-        state.allowedDocumentIds = allowedIds;
-        state.listener = step -> emitExistingStep(answer, emitter, step);
+        RagTraceService.ChatTrace trace = ragTraceService.startChat(sid, userId, normalized);
+        ragTraceService.bindIdentity(sid, userId);
         try {
-            return runRetrieveLoop(normalized, sid, userId, answer, emitter);
+            FaqHit faqHit = ragTraceService.observe("faq", "retriever",
+                    Map.of("question", normalized),
+                    () -> faqTools.match(normalized, allowedCodes));
+            if (faqHit != null) {
+                addStep(answer, emitter, "faq", "FAQ 前置命中",
+                        faqHit.getCode() + "，相似度 " + round(faqHit.getScore()) + "，直出标准答案，不走大模型");
+                answer.setRoute("faq");
+                answer.setFaqCode(faqHit.getCode());
+                answer.setFaqScore(faqHit.getScore());
+                answer.setAnswer(faqHit.getAnswer() + "\n来源：" + faqHit.getCode());
+                attachTrace(answer, loginUser);
+                chatMemoryService.append(sid, userId, normalized, answer.getAnswer(), answer.getRoute(), answer.getTraceId());
+                emitAnswer(emitter, answer.getAnswer());
+                hideTraceIfNeeded(answer, loginUser);
+                return answer;
+            }
+            addStep(answer, emitter, "faq", "FAQ 未命中", "最高相似度低于 0.95，进入检索编排");
+
+            RagToolContext.begin(normalized);
+            RagToolContext.State state = RagToolContext.require();
+            state.allowedDocumentIds = allowedIds;
+            state.listener = step -> emitExistingStep(answer, emitter, step);
+            try {
+                ChatAnswerVO result = runRetrieveLoop(normalized, sid, userId, loginUser, answer, emitter);
+                hideTraceIfNeeded(result, loginUser);
+                return result;
+            } finally {
+                RagToolContext.clear();
+            }
         } finally {
-            RagToolContext.clear();
+            ragTraceService.endChat(trace, answer.getRoute(), answer.getAnswer());
         }
     }
 
-    private ChatAnswerVO runRetrieveLoop(String question, String sid, Long userId, ChatAnswerVO answer, SseEmitter emitter) {
+    private ChatAnswerVO runRetrieveLoop(String question, String sid, Long userId, User loginUser, ChatAnswerVO answer, SseEmitter emitter) {
         String history = chatMemoryService.historyText(sid);
-        String standalone = ragJudgeService.expandFollowUp(question, history);
+        String standalone = ragTraceService.observe("memory", "span",
+                Map.of("question", question, "history", history == null ? "" : history),
+                () -> ragJudgeService.expandFollowUp(question, history));
         RagToolContext.State memoryState = RagToolContext.require();
         memoryState.history = history;
         memoryState.evalQuestion = standalone == null || standalone.isBlank() ? question : standalone;
@@ -145,10 +164,16 @@ public class RagChatServiceImpl implements RagChatService {
         if (ragLlmClient.available()) {
             addStep(answer, emitter, "agent", "工具编排", "ChatClient 已挂载检索、评估、改写三个工具，由模型自主调用");
             try {
-                runAgentTools(question, sid, false);
+                ragTraceService.observe("agent", "agent", Map.of("question", question, "resume", false), () -> {
+                    runAgentTools(question, sid, false);
+                    return "started";
+                });
                 if (!loopSettled()) {
                     addStep(answer, emitter, "agent", "工具编排继续", "模型尚未走完检索评估改写闭环，再给一轮工具调用");
-                    runAgentTools(question, sid, true);
+                    ragTraceService.observe("agent", "agent", Map.of("question", question, "resume", true), () -> {
+                        runAgentTools(question, sid, true);
+                        return "resumed";
+                    });
                 }
             } catch (Exception e) {
                 log.warn("ChatClient 工具编排失败: {}", e.getMessage());
@@ -175,7 +200,9 @@ public class RagChatServiceImpl implements RagChatService {
             answer.setRoute("rag");
             answer.setRefused(false);
             String generated = generate(question, chatMemoryService.historyText(sid), hits, emitter);
-            List<ChatCitationVO> citations = CitationSupport.bind(hits, generated);
+            List<ChatCitationVO> citations = ragTraceService.observe("verify", "span",
+                    Map.of("answer", generated, "hitCount", hits.size()),
+                    () -> CitationSupport.bind(hits, generated));
             List<Integer> invalid = CitationSupport.invalidIndexes(generated, hits.size());
             answer.setCitations(citations);
             answer.setCitationWarning(CitationSupport.warning(generated, citations, invalid));
@@ -189,7 +216,8 @@ public class RagChatServiceImpl implements RagChatService {
             addStep(answer, emitter, "refuse", "拒答", "重试后仍不足，引导人工确认并返回已获取摘要");
             emitAnswer(emitter, answer.getAnswer());
         }
-        chatMemoryService.append(sid, userId, question, answer.getAnswer(), answer.getRoute());
+        attachTrace(answer, loginUser);
+        chatMemoryService.append(sid, userId, question, answer.getAnswer(), answer.getRoute(), answer.getTraceId());
         return answer;
     }
 
@@ -216,13 +244,13 @@ public class RagChatServiceImpl implements RagChatService {
                     请按工具顺序完成检索编排。首轮检索请使用补全后的检索问题。
                     """.formatted(history == null ? "" : history, question,
                         state.evalQuestion == null ? question : state.evalQuestion);
-        String content = ragLlmClient.client().prompt()
-                .system(ragJudgeService.agentSystemPrompt())
-                .user(instruction)
-                .tools(ragTools)
-                .toolContext(Map.of(RagToolContext.KEY, state))
-                .call()
-                .content();
+        String content = ragLlmClient.completeWithTools(
+                "agent",
+                ragJudgeService.agentSystemPrompt(),
+                instruction,
+                ragTools,
+                Map.of(RagToolContext.KEY, state)
+        );
         log.info("ChatClient 工具编排结束: resume={}, toolInvoked={}, retrieveRound={}, rewriteCount={}, reply={}",
                 resume, state.toolInvoked, state.retrieveRound, state.rewriteCount, abbreviate(content));
     }
@@ -339,26 +367,23 @@ public class RagChatServiceImpl implements RagChatService {
     private String generate(String question, String history, List<RetrieveHitVO> hits, SseEmitter emitter) {
         if (emitter != null && ragLlmClient.available()) {
             try {
-                StringBuilder builder = new StringBuilder();
-                ragLlmClient.client().prompt()
-                        .system(ragJudgeService.generateSystemPrompt())
-                        .user(ragJudgeService.generateUserPrompt(question, history, ragJudgeService.buildContext(hits)))
-                        .stream()
-                        .content()
-                        .toStream()
-                        .forEach(token -> {
+                String streamed = ragLlmClient.stream(
+                        "generate",
+                        ragJudgeService.generateSystemPrompt(),
+                        ragJudgeService.generateUserPrompt(question, history, ragJudgeService.buildContext(hits)),
+                        token -> {
                             if (token == null || token.isEmpty()) {
                                 return;
                             }
-                            builder.append(token);
                             try {
                                 emitter.send(SseEmitter.event().name("token").data(token));
                             } catch (IOException e) {
                                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "流式输出中断");
                             }
-                        });
-                if (!builder.isEmpty()) {
-                    return builder.toString().trim();
+                        }
+                );
+                if (streamed != null && !streamed.isBlank()) {
+                    return streamed.trim();
                 }
             } catch (BusinessException e) {
                 throw e;
@@ -400,6 +425,30 @@ public class RagChatServiceImpl implements RagChatService {
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "流式输出中断");
         }
+    }
+
+    private void attachTrace(ChatAnswerVO answer, User loginUser) {
+        String traceId = ragTraceService.currentTraceId();
+        answer.setTraceId(traceId);
+        if (isAdmin(loginUser)) {
+            answer.setTraceUrl(ragTraceService.traceUrl(traceId));
+        }
+    }
+
+    private void hideTraceIfNeeded(ChatAnswerVO answer, User loginUser) {
+        if (answer == null || isAdmin(loginUser)) {
+            return;
+        }
+        answer.setTraceId(null);
+        answer.setTraceUrl(null);
+    }
+
+    private boolean isAdmin(User user) {
+        if (user == null || user.getUserRole() == null) {
+            return false;
+        }
+        String role = user.getUserRole();
+        return "admin".equals(role) || "1".equals(role);
     }
 
     private String round(double value) {

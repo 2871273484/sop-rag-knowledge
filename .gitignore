@@ -25,6 +25,8 @@ frontend/.vite/
 .env.*
 !.env.example
 *.log
+backend/logs/
+logs/
 .DS_Store
 data/
 .venv-bge/

@@ -75,6 +75,19 @@ public class ChatMemoryService {
         chatHistoryService.persistTurnAsync(sessionId, userId, question, answer, route);
     }
 
+    public void append(String sessionId, Long userId, String question, String answer, String route, String traceId) {
+        restoreIfNeeded(sessionId);
+        try {
+            chatMemory.add(sessionId, List.of(
+                    new UserMessage(question == null ? "" : question),
+                    new AssistantMessage(answer == null ? "" : answer)
+            ));
+        } catch (Exception e) {
+            log.warn("写入对话窗口失败: {}", e.getMessage());
+        }
+        chatHistoryService.persistTurnAsync(sessionId, userId, question, answer, route, traceId);
+    }
+
     public void append(String sessionId, String question, String answer) {
         append(sessionId, null, question, answer, null);
     }

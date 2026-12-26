@@ -137,8 +137,11 @@ CREATE TABLE IF NOT EXISTS chat_message (
     role VARCHAR(32) NOT NULL,
     content TEXT NOT NULL,
     route VARCHAR(32),
+    "traceId" VARCHAR(64),
     "createTime" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS "traceId" VARCHAR(64);
 
 CREATE INDEX IF NOT EXISTS idx_chat_session_user ON chat_session ("userId", "updateTime");
 CREATE INDEX IF NOT EXISTS idx_chat_message_session ON chat_message ("sessionId", id);

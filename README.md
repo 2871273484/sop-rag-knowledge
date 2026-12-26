@@ -19,10 +19,25 @@
 ## 本机 Docker
 
 ```bash
+copy .env.example .env
+# 把 .env 里的 XXX 改成本机值后
 docker compose up -d
 ```
 
-先确认 Postgres 和 Redis 已启动，再启动后端。
+先确认 Postgres、Redis、Langfuse 和 ELK 已启动，再启动后端。
+
+Langfuse 登录地址：`http://localhost:3000`。本地项目、API Key 和登录账号写在已被忽略的 `.env` 里，对应 `LANGFUSE_INIT_*`。仓库里的 `.env.example` 只留占位。
+
+管理员问答后，回答下方会出现 Trace 条，点进去能看 FAQ、检索、评估、改写、生成各节点的输入输出和耗时。Langfuse 挂了不影响问答。
+
+ELK 用来查后端日志和堆栈。Kibana 地址：`http://localhost:5601`。本机开发关闭了 Elasticsearch 登录，只绑定 `127.0.0.1`。后端会把日志写到 `backend/logs/backend.log`，同时用 TCP 送到 Logstash `localhost:5044`。Logstash 或 Kibana 挂了不影响问答。第一次起来后执行：
+
+```bash
+# Git Bash
+sh elk/setup-kibana.sh
+```
+
+这个脚本会把日志索引副本数设为 0，并创建数据视图 `SOP RAG logs`。然后在 Kibana Discover 里就能按 `level`、`logger_name`、`message` 搜日志。报错事件会带 `stack_trace`。
 
 ## 本地模型
 

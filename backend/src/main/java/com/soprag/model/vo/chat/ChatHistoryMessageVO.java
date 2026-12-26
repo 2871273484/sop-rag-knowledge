@@ -14,6 +14,10 @@ public class ChatHistoryMessageVO implements Serializable {
 
     private String route;
 
+    private String traceId;
+
+    private String traceUrl;
+
     private Date createTime;
 
     private static final long serialVersionUID = 1L;

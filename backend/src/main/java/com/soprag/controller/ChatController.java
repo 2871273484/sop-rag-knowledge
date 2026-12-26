@@ -49,7 +49,9 @@ public class ChatController {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请输入问题");
         }
         User loginUser = userService.getLoginUser(httpRequest);
-        return ResultUtils.success(ragChatService.ask(request.getQuestion(), request.getSessionId(), loginUser.getId()));
+        ChatAnswerVO answer = ragChatService.ask(request.getQuestion(), request.getSessionId(), loginUser.getId());
+        hideTrace(answer, userService.isAdmin(httpRequest));
+        return ResultUtils.success(answer);
     }
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -83,6 +85,18 @@ public class ChatController {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请提供会话编号");
         }
         User loginUser = userService.getLoginUser(httpRequest);
-        return ResultUtils.success(chatHistoryService.loadHistory(loginUser.getId(), sessionId.trim()));
+        return ResultUtils.success(chatHistoryService.loadHistory(
+                loginUser.getId(),
+                sessionId.trim(),
+                userService.isAdmin(httpRequest)
+        ));
+    }
+
+    private void hideTrace(ChatAnswerVO answer, boolean admin) {
+        if (answer == null || admin) {
+            return;
+        }
+        answer.setTraceId(null);
+        answer.setTraceUrl(null);
     }
 }

@@ -6,7 +6,6 @@ import com.soprag.model.vo.retrieve.RetrieveHitVO;
 import jakarta.annotation.Resource;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Service;
 
@@ -28,10 +27,6 @@ public class RagJudgeService {
 
     public boolean llmAvailable() {
         return ragLlmClient.available();
-    }
-
-    private ChatClient ragChatClient() {
-        return ragLlmClient.client();
     }
 
     public EvalResult evaluate(String question, List<RetrieveHitVO> hits) {
@@ -92,21 +87,21 @@ public class RagJudgeService {
             return question.trim();
         }
         try {
-            String content = ragChatClient().prompt()
-                    .system("""
+            String content = ragLlmClient.complete(
+                    "memory",
+                    """
                             你把依赖上文的追问补成一句完整的检索问题，只做补全，不回答工艺问题。
                             把“那个参数”“上一问”“哪个章节”这类指代换成上文里的具体对象、机台或参数。
                             当前问题已经完整时原样返回。
                             不要添加用户没问的条件，不要输出解释。
-                            """)
-                    .user("""
+                            """,
+                    """
                             最近对话：
                             %s
                             当前问题：%s
                             只输出补全后的问题。
-                            """.formatted(history, question.trim()))
-                    .call()
-                    .content();
+                            """.formatted(history, question.trim())
+            );
             if (content != null && !content.isBlank()) {
                 String expanded = content.trim();
                 log.info("追问补全: {} -> {}", question, expanded);
@@ -131,15 +126,16 @@ public class RagJudgeService {
         }
         try {
             BeanOutputConverter<RewriteResult> converter = new BeanOutputConverter<>(RewriteResult.class);
-            String content = ragChatClient().prompt()
-                    .system("""
+            String content = ragLlmClient.complete(
+                    "rewrite",
+                    """
                             你负责把车间工程师的口语提问改写成适合检索 SOP 文档的查询，只做改写，不回答问题。
                             俗称换成 SOP 里的标准术语，比如“那个胶水”换成“底部填充胶”。
                             原问题里的机台型号和 SOP 编号原样保留，不许改。
                             不允许加上用户没问的条件。
                             如果当前问题依赖上文，先结合最近对话把指代补全。
-                            """)
-                    .user("""
+                            """,
+                    """
                             最近对话：
                             %s
                             用户原问题：%s
@@ -153,9 +149,8 @@ public class RagJudgeService {
                             question,
                             snippets == null ? "" : snippets,
                             reason == null ? "" : reason,
-                            converter.getFormat()))
-                    .call()
-                    .content();
+                            converter.getFormat())
+            );
             RewriteResult parsed = parseRewrite(content, converter);
             if (parsed == null || parsed.getQuery() == null || parsed.getQuery().isBlank()) {
                 return fallback;
@@ -173,11 +168,11 @@ public class RagJudgeService {
         String context = buildContext(hits);
         if (llmAvailable()) {
             try {
-                String content = ragChatClient().prompt()
-                        .system(generateSystemPrompt())
-                        .user(generateUserPrompt(question, history, context))
-                        .call()
-                        .content();
+                String content = ragLlmClient.complete(
+                        "generate",
+                        generateSystemPrompt(),
+                        generateUserPrompt(question, history, context)
+                );
                 if (content != null && !content.isBlank()) {
                     return content.trim();
                 }
@@ -310,21 +305,21 @@ public class RagJudgeService {
 
     private EvalResult evaluateByLlm(String question, List<RetrieveHitVO> hits) {
         BeanOutputConverter<LlmEvalPayload> converter = new BeanOutputConverter<>(LlmEvalPayload.class);
-        String content = ragChatClient().prompt()
-                .system("""
+        String content = ragLlmClient.complete(
+                "evaluate",
+                """
                         你评估检索片段是否真正能回答用户问题。
                         能直接帮助回答或提供必要上下文才算相关。只是主题相近但不能回答具体问题，判不相关。
                         例如用户问焊接温度设多少，只讲焊接前准备的片段不相关。
                         必须对每一条片段给出 relevant 布尔值和 reason。
-                        """)
-                .user("""
+                        """,
+                """
                         用户问题：%s
                         片段：
                         %s
                         %s
-                        """.formatted(question, buildContext(hits), converter.getFormat()))
-                .call()
-                .content();
+                        """.formatted(question, buildContext(hits), converter.getFormat())
+        );
         LlmEvalPayload payload = parseEval(content, converter);
         EvalResult result = new EvalResult();
         List<EvalItem> items = new ArrayList<>();
